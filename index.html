@@ -1182,4 +1182,173 @@ class Trator {
             dVFill = Math.min(cf[s], gap * CELL_AREA * 0.55 * Math.min(1, 0.50 + distPasso / 0.10));
           }
           if (dVFill > 1e-6) {
-            const dhFill = dVFill / CELL_AREA;
+            const dhFill = dVFill / CELL_AREA;            Solo.h[kLip] += dhFill;
+            Solo.solto[kLip] += dhFill;
+            Solo.grama[kLip] = 0;
+            cf[s] -= dVFill;
+            this.fluxo += dhFill * 0.65;
+          }
+        }
+
+        // 4. Transbordamento quando excede a capacidade da lâmina (forma berma à frente e leiras laterais)
+        if (cf[s] > capSlice) {
+          const ex = cf[s] - capSlice;
+          const dhEx = ex / CELL_AREA;
+          if (s <= 1 || s >= NF - 2) {
+            // Bordas da lâmina vazam 50% para fora formando leiras (windrows)
+            this.bladeWorldPos(0.45, 0.0, l + (s <= 1 ? -0.48 : 0.48), out);
+            const kWing = Solo.id(out[0], out[2]);
+            Solo.h[kWing] += dhEx * 0.50;
+            Solo.solto[kWing] += dhEx * 0.50;
+            Solo.grama[kWing] = 0;
+
+            Solo.h[kFwd] += dhEx * 0.50;
+            Solo.solto[kFwd] += dhEx * 0.50;
+            Solo.grama[kFwd] = 0;
+          } else {
+            // Centro distribui 65% logo à frente e 35% um passo adiante (onda arredondada)
+            this.bladeWorldPos(1.30, 0.0, l, out);
+            const kFar = Solo.id(out[0], out[2]);
+            Solo.h[kFwd] += dhEx * 0.65;
+            Solo.solto[kFwd] += dhEx * 0.65;
+            Solo.grama[kFwd] = 0;
+
+            Solo.h[kFar] += dhEx * 0.35;
+            Solo.solto[kFar] += dhEx * 0.35;
+            Solo.grama[kFar] = 0;
+          }
+          cf[s] -= ex;
+        }
+      }
+
+      // Espalhamento lateral dentro da concha da lâmina (inclinação INC-/INC+ direciona a terra!)
+      this.redistribuirLamina(m);
+    } else if (this.v < -0.02) {
+      // Ré: deposita a terra carregada no local e faz arraste suave (backblading) em terra solta
+      const taxaSolta = Math.min(1, (-this.v) * dt * 8.5 + 0.12);
+      for (let s = 0; s < NF; s++) {
+        const l = -BLADE_HALF_W + s * SLICE_W;
+        this.bladeWorldPos(0.25, 0.0, l, out);
+        const kDrop = Solo.id(out[0], out[2]);
+        const wy = out[1];
+
+        if (cf[s] > 1e-5) {
+          const dV = cf[s] * taxaSolta;
+          const dh = dV / CELL_AREA;
+          Solo.h[kDrop] += dh;
+          Solo.solto[kDrop] += dh;
+          Solo.grama[kDrop] = 0;
+          cf[s] -= dV;
+          this.fluxo += dh * 0.4;
+        }
+
+        // Backblading: alisa cristas soltas para trás
+        const diff = Solo.h[kDrop] - wy;
+        if (diff > 0.01 && Solo.solto[kDrop] > 0.01) {
+          this.bladeWorldPos(-0.35, 0.0, l, out);
+          const kBack = Solo.id(out[0], out[2]);
+          const q = Math.min(Solo.solto[kDrop] * 0.35, diff * 0.22 * Math.min(1, (-this.v) * dt * 10));
+          if (q > 1e-4) {
+            Solo.mover(kDrop, kBack, q);
+            this.fluxo += q * 0.5;
+            wCorte += SLICE_W * 0.5;
+            profSoma += Math.min(0.25, diff * 0.5);
+          }
+        }
+      }
+      this.redistribuirLamina(m);
+    } else {
+      // Parado: se a lâmina estiver levantada do solo, a terra despeja sob gravidade no chão
+      for (let s = 0; s < NF; s++) {
+        if (cf[s] <= 1e-5) continue;
+        const l = -BLADE_HALF_W + s * SLICE_W;
+        this.bladeWorldPos(0.25, 0.0, l, out);
+        const k = Solo.id(out[0], out[2]);
+        const clearance = out[1] - Solo.h[k];
+        if (clearance > 0.08) {
+          const dV = Math.min(cf[s], clearance * CELL_AREA * 0.5, dt * 1.15);
+          const dh = dV / CELL_AREA;
+          Solo.h[k] += dh;
+          Solo.solto[k] += dh;
+          Solo.grama[k] = 0;
+          cf[s] -= dV;
+          this.fluxo += dh * 0.5;
+        }
+      }
+    }
+
+    // Totalização da carga e suavização de telemetria
+    for (let s = 0; s < NF; s++) cargaTotal += cf[s];
+    this.carga = cargaTotal;
+
+    const kSmooth = Math.min(1, dt * 10);
+    const profAlvo = wCorte > 0 ? profSoma / (wCorte / SLICE_W) : 0;
+    this.profCorte += (profAlvo - this.profCorte) * kSmooth;
+    this.profMax += (profMax - this.profMax) * kSmooth;
+    this.larguraCorte += (wCorte - this.larguraCorte) * kSmooth;
+    const hardAlvo = hardWeight > 1e-6 ? hardWeighted / hardWeight : 1.0;
+    this.durezaCorte += (hardAlvo - this.durezaCorte) * Math.min(1, dt * 8);
+    const torqueAlvo = dVCutTotal > 1e-6 ? torqueMoment / (dVCutTotal * 0.65) : 0;
+    this.torqueGiro += (torqueAlvo - this.torqueGiro) * Math.min(1, dt * 6);
+  }
+
+  /* Fluxo lateral de terra dentro da lâmina (influenciado pela inclinação INC-/INC+ e umidade) */
+  redistribuirLamina(m) {
+    const cf = this.cargaFatias;
+    const kLat = 0.22 - 0.11 * m; // lama úmida gruda e escorre mais devagar
+    const tiltBias = (this.roll + Math.atan(this.tilt)) * 0.16;
+    for (let i = 0; i < NF - 1; i++) {
+      const diff = (cf[i] - cf[i + 1]) + tiltBias * (cf[i] + cf[i + 1] > 0.01 ? 1 : 0);
+      let q = diff * kLat;
+      if (q > 0) q = Math.min(q, cf[i] * 0.42);
+      else q = -Math.min(-q, cf[i + 1] * 0.42);
+      cf[i] -= q;
+      cf[i + 1] += q;
+    }
+  }
+
+  esteiras(dt) {
+    const anda = Math.abs(this.v) + Math.abs(this.w) + this.patina * 1.4;
+    if (anda < 0.08) return;
+    const m = Solo.molhado;
+    const cY = Math.cos(this.yaw), sY = Math.sin(this.yaw);
+    const churn = (0.035 + 0.18 * m + 0.14 * m * this.patina) * anda * dt;
+    for (const s of [-1, 1]) {
+      for (let f = -1.6; f <= 1.61; f += 0.4) {
+        const lIn = s * 1.1, lOut = s * 1.75;
+        const k = Solo.id(this.x + cY * f - sY * lIn, this.z + sY * f + cY * lIn);
+        const kOut = Solo.id(this.x + cY * f - sY * lOut, this.z + sY * f + cY * lOut);
+        Solo.marca[k] = 1;
+        Solo.grama[k] *= 1 - Math.min(1, dt * (6 + 5 * this.patina));
+        // Em lama molhada e patinando, abre sulcos reais sem afundar infinitamente
+        if (Solo.h[k] > Solo.h[kOut] - 0.18) {
+          const q = Math.min(Solo.solto[k], churn);
+          if (q > 0) Solo.mover(k, kOut, q);
+        }
+      }
+    }
+  }
+}
+
+/* 3. GRÁFICOS */
+const T = THREE, $ = i => document.getElementById(i), R = new T.WebGLRenderer({ antialias: true });
+R.setPixelRatio(Math.min(devicePixelRatio, 1.6)); R.shadowMap.enabled = true; R.shadowMap.type = T.PCFSoftShadowMap; document.body.prepend(R.domElement);
+const cena = new T.Scene(), CEU = new T.Color(0x9fc6e0), CINZA = new T.Color(0x626c74); cena.background = CEU.clone(); cena.fog = new T.Fog(CEU.clone(), 40, 95);
+const cam = new T.PerspectiveCamera(52, 1, .3, 250), tam = () => { R.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); }; addEventListener('resize', tam); tam();
+cena.add(new T.HemisphereLight(0xcfe6ff, 0x6a4a2a, .65));
+const sol = new T.DirectionalLight(0xfff0d0, .9); sol.castShadow = true; sol.shadow.mapSize.set(1024, 1024); sol.shadow.bias = -.002; Object.assign(sol.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, far: 90 }); cena.add(sol, sol.target);
+const mat = (c, o) => new T.MeshLambertMaterial(Object.assign({ color: c }, o));
+function textura() {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); g.fillStyle = '#ddd'; g.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 2600; i++) { const v = 150 + Math.random() * 105 | 0; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(Math.random() * 128, Math.random() * 128, 1 + Math.random() * 2, 1 + Math.random() * 2); }
+  const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(20, 20); return t;
+}
+function malha(geo, m, pai, x = 0, y = 0, z = 0) { const o = new T.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; pai.add(o); return o; }
+const tex = textura(), gT = new T.PlaneGeometry((N - 1) * C, (N - 1) * C, N - 1, N - 1); gT.rotateX(-Math.PI / 2);
+const P = gT.attributes.position, NR = gT.attributes.normal, cor = new T.BufferAttribute(new Float32Array(N * N * 3), 3); gT.setAttribute('color', cor);
+const chaoM = new T.Mesh(gT, mat(0xffffff, { vertexColors: true, map: tex })); chaoM.receiveShadow = true; chaoM.frustumCulled = false; cena.add(chaoM);
+for (const [w, d, x, z] of [[200, 80, 0, -HALF - 40], [200, 80, 0, HALF + 40], [80, 2 * HALF, -HALF - 40, 0], [80, 2 * HALF, HALF + 40, 0]]) {
+  const g = new T.PlaneGeometry(w, d); g.rotateX(-Math.PI / 2); malha(g, mat(0x5f7d35), cena, x, 0, z);
+}
+
+/* Atualização parcial por faixa contígua de linhas (reduz drasticamente banda de upload para a GPU) */
