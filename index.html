@@ -674,4 +674,173 @@
   </button>
 </div>
 
-<!-- CONTROLES ERGONÔMICOS -->
+<!-- CONTROLES ERGONÔMICOS --><div id="controls-layer">
+  <!-- Esquerda: Seletor Frente/Ré + Direção -->
+  <div class="ctrl-left">
+    <div class="gear-toggle" role="group" aria-label="Sentido da marcha">
+      <button class="gear-btn active" id="gearFwd" data-gear="1">D · FRENTE</button>
+      <button class="gear-btn" id="gearRev" data-gear="-1">R · RÉ</button>
+    </div>
+    <div class="steer-row">
+      <button class="op-btn steer" data-k="e" aria-label="Virar à esquerda">
+        <svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
+        <span>ESQ</span>
+      </button>
+      <button class="op-btn steer" data-k="d" aria-label="Virar à direita">
+        <svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+        <span>DIR</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Direita: Lâmina + Pedais 3D -->
+  <div class="ctrl-right">
+    <div class="blade-cluster">
+      <button class="op-btn" data-k="ie" aria-label="Inclinar à esquerda">
+        <svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+        <span>INC -</span>
+      </button>
+      <button class="op-btn" data-k="sobe" aria-label="Subir lâmina">
+        <svg viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></svg>
+        <span>SOBE</span>
+      </button>
+      <button class="op-btn" data-k="id" aria-label="Inclinar à direita">
+        <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
+        <span>INC +</span>
+      </button>
+      <button class="op-btn" data-k="desce" aria-label="Descer lâmina">
+        <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+        <span>DESCE</span>
+      </button>
+    </div>
+
+    <div class="pedals-cluster">
+      <button class="pedal pedal-brake" id="pedalBrake" aria-label="Pedal de freio">
+        <span class="pedal-label">Freio</span>
+      </button>
+      <button class="pedal pedal-gas" id="pedalGas" aria-label="Pedal de acelerador">
+        <span class="pedal-label">Acel</span>
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- MENU INICIAL -->
+<div id="menu">
+  <div class="cartao">
+    <b>MUDPAVE</b>
+    <p>Simulador 3D de terraplenagem com controles progressivos</p>
+    <button class="btn-primary" id="comecar">Toque para começar</button>
+    <button class="btn-secondary" id="abreSom">Configurações de som</button>
+  </div>
+</div>
+
+<!-- PAINEL DE SOM -->
+<div id="painel" hidden>
+  <h2>Configurações de áudio</h2>
+  <label>Geral<input type="range" data-vol="geral"></label>
+  <label>Motor<input type="range" data-vol="motor"></label>
+  <label>Máquina<input type="range" data-vol="efeitos"></label>
+  <label>Ambiente<input type="range" data-vol="ambiente"></label>
+  <label>Música<input type="range" data-vol="musica"></label>
+  <label>Silenciar tudo<input type="checkbox" id="mudo"></label>
+  <button class="btn-secondary" id="fecha">Fechar</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+/* 1. SOLO: mapa de alturas com camada solta; conservação exata de volume e desmoronamento isotrópico */
+const N = 128, C = .5, HALF = (N - 1) * C / 2, CELL_AREA = C * C;
+const NF = 17, SLICE_W = .25, BLADE_HALF_W = 2.0, SLICE_CAP_BASE = .35; // 17 fatias * 0.25m = 4.25m, ~5.95m³ máx seco
+
+const Solo = {
+  h: new Float32Array(N * N),
+  solto: new Float32Array(N * N),
+  grama: new Float32Array(N * N),
+  marca: new Float32Array(N * N),
+  molhado: 0,
+  tick: 0,
+  chuvaLinha: 1,
+
+  id(x, z) {
+    const i = Math.max(0, Math.min(N - 1, Math.round((x + HALF) / C)));
+    const j = Math.max(0, Math.min(N - 1, Math.round((z + HALF) / C)));
+    return j * N + i;
+  },
+
+  alt(x, z) {
+    const u = Math.max(0, Math.min(N - 1.001, (x + HALF) / C));
+    const v = Math.max(0, Math.min(N - 1.001, (z + HALF) / C));
+    const i = u | 0, j = v | 0, a = u - i, b = v - j, k = j * N + i, h = this.h;
+    return (h[k] * (1 - a) + h[k + 1] * a) * (1 - b) + (h[k + N] * (1 - a) + h[k + N + 1] * a) * b;
+  },
+
+  mover(de, para, q) {
+    if (de === para || q <= 0) return;
+    this.h[de] -= q;
+    this.h[para] += q;
+    this.solto[de] = Math.max(0, this.solto[de] - q);
+    this.solto[para] += q;
+    this.grama[de] = this.grama[para] = 0;
+  },
+
+  /* Ângulo de repouso com varredura alternada e diagonal: cones redondos, barrancos secos vs lama escorrendo */
+  assentar(x, z, r) {
+    const c = this.id(x, z), ci = c % N, cj = c / N | 0;
+    const m = this.molhado;
+    const L = (.68 - .32 * m) * C, D = (1.65 - .30 * m) * C;
+    const Ld = L * 1.4142, Dd = D * 1.4142;
+    const h = this.h, s = this.solto;
+    const iMin = Math.max(1, ci - r), iMax = Math.min(N - 2, ci + r);
+    const jMin = Math.max(1, cj - r), jMax = Math.min(N - 2, cj + r);
+    const rev = (this.tick++ & 1) !== 0;
+    const diagOff = (this.tick & 2) ? N - 1 : N + 1;
+    const jStart = rev ? jMax : jMin, jEnd = rev ? jMin - 1 : jMax + 1, jStep = rev ? -1 : 1;
+    const iStart = rev ? iMax : iMin, iEnd = rev ? iMin - 1 : iMax + 1, iStep = rev ? -1 : 1;
+
+    for (let j = jStart; j !== jEnd; j += jStep) {
+      const row = j * N;
+      for (let i = iStart; i !== iEnd; i += iStep) {
+        const k = row + i;
+        // 2 vizinhos ortogonais (+1, +N) + 1 diagonal alternado para evitar viés em losango
+        for (let e = 0; e < 3; e++) {
+          const n = e === 0 ? k + 1 : (e === 1 ? k + N : k + diagOff);
+          const lim = e < 2 ? L : Ld;
+          const dLim = e < 2 ? D : Dd;
+          const d = h[k] - h[n], absd = d < 0 ? -d : d;
+          if (absd <= lim) continue;
+          const a = d > 0 ? k : n;
+          let q = Math.min((absd - lim) * (e < 2 ? .21 : .14), s[a]);
+          if (absd > dLim) q = Math.max(q, (absd - dLim) * (e < 2 ? .18 : .12));
+          if (q > 1e-4) this.mover(a, a === k ? n : k, q);
+        }
+      }
+    }
+  },
+
+  /* Erosão leve distribuída em faixas pelo mapa durante a chuva (custo mínimo por frame) */
+  assentarChuva() {
+    const m = this.molhado;
+    if (m < .2) return null;
+    const L = (.68 - .32 * m) * C, D = (1.65 - .30 * m) * C;
+    const h = this.h, s = this.solto;
+    const j0 = this.chuvaLinha;
+    const j1 = Math.min(N - 2, j0 + 3);
+    let mudou = false;
+    for (let j = j0; j <= j1; j++) {
+      const row = j * N;
+      for (let i = 1; i < N - 1; i++) {
+        const k = row + i;
+        for (let e = 0; e < 2; e++) {
+          const n = e === 0 ? k + 1 : k + N;
+          const d = h[k] - h[n], absd = d < 0 ? -d : d;
+          if (absd <= L) continue;
+          const a = d > 0 ? k : n;
+          let q = Math.min((absd - L) * .12 * m, s[a]);
+          if (absd > D) q = Math.max(q, (absd - D) * .10 * m);
+          if (q > 3e-4) {
+            this.mover(a, a === k ? n : k, q);
+            mudou = true;
+          }
+        }
+      }
