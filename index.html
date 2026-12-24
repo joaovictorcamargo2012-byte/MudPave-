@@ -1013,4 +1013,173 @@ class Trator {
     this.fTracaoMax = fTracStatic;
 
     // Resistência ao rolamento / afundamento do trem de rodagem
-    const cRR = 0.040 + 0.020 * this.soltoSob + m * (0.028 + 0.040 * this.soltoSob);
+    const cRR = 0.040 + 0.020 * this.soltoSob + m * (0.028 + 0.040 * this.soltoSob);    this.fRolamento = cRR * N_base;
+
+    // Componente da gravidade na rampa (+ empurra para frente na descida, - puxa para trás na subida)
+    this.fInclinacao = -MASSA_TRATOR * GRAV * Math.sin(this.pitch);
+
+    // Curva de torque do motor (alto torque em baixa rotação / conversor de torque)
+    const dirCmd = cmd.acel !== 0 ? (cmd.acel > 0 ? 1 : -1) : 0;
+    const acelMag = Math.abs(cmd.acel);
+    let fMotorRaw = 0;
+    if (dirCmd !== 0) {
+      const vMax = dirCmd > 0 ? V_MAX_FWD : V_MAX_REV;
+      const vRel = Math.max(0, this.v * dirCmd);
+      const fracV = Math.min(1, vRel / vMax);
+      fMotorRaw = F_STALL * acelMag * Math.max(0, 1 - Math.pow(fracV, 1.65));
+    }
+    this.fMotor = fMotorRaw;
+
+    // Limite de aderência e patinação realista
+    const fResistTotal = this.fRolamento + this.fCarga + this.fCorte;
+    const fDemanda = Math.max(fMotorRaw, dirCmd !== 0 ? Math.min(fMotorRaw * 1.15, fResistTotal + Math.max(0, -this.fInclinacao * dirCmd)) : 0);
+    let patinaAlvo = 0;
+    let fDriveMag = fMotorRaw;
+    if (fMotorRaw > fTracStatic) {
+      fDriveMag = fTracStatic * 0.88; // atrito cinético de deslizamento (~12% menor que estático)
+      patinaAlvo = Math.min(1, (fDemanda - fTracStatic * 0.90) / Math.max(1000, fTracStatic * 0.45));
+    } else if (dirCmd !== 0 && fResistTotal > fTracStatic * 0.92 && m > 0.15) {
+      patinaAlvo = Math.min(1, (fResistTotal - fTracStatic * 0.92) / Math.max(1000, fTracStatic * 0.40));
+    }
+    this.patina += (patinaAlvo - this.patina) * Math.min(1, dt * (patinaAlvo > this.patina ? 7 : 5));
+
+    // Esforço do motor (0..1) usado pelo áudio para engrossar o diesel e derrubar o giro
+    const esfAlvo = dirCmd !== 0
+      ? Math.min(1, (fResistTotal + Math.max(0, -this.fInclinacao * dirCmd)) / F_STALL * acelMag + this.patina * 0.25)
+      : Math.min(0.25, this.fCorte / F_STALL);
+    this.esforco += (esfAlvo - this.esforco) * Math.min(1, dt * 6);
+
+    // Integração simplética semi-implícita: forças ativas vs dissipativas (sem oscilação ao parar)
+    const fDrive = dirCmd * fDriveMag;
+    const fFreio = cmd.freio > 0 ? Math.min(fTracStatic, cmd.freio * 220000) : 0;
+    // Transmissão hidrostática segura o trator em declives leves quando sem acelerador
+    const fHydroHold = dirCmd === 0 ? Math.min(fTracStatic, 0.82 * N_base) : 0;
+
+    let vNext = this.v + ((fDrive + this.fInclinacao) / M_eff) * dt;
+    const fPass = fResistTotal + fFreio + fHydroHold;
+    const dvPass = (fPass / M_eff) * dt;
+    if (Math.abs(vNext) <= dvPass) vNext = 0;
+    else vNext -= Math.sign(vNext) * dvPass;
+
+    // Clamping físico de velocidade máxima (com leve margem em descida íngreme escorregadia)
+    this.v = Math.max(-V_MAX_REV - 0.8, Math.min(V_MAX_FWD + 0.8, vNext));
+
+    // Pequena inclinação dinâmica do nariz (mergulho ao frear / escora sob carga)
+    const accelReal = (this.v - (vNext - ((fDrive + this.fInclinacao) / M_eff) * dt)) / Math.max(dt, 0.001);
+    this.pitch += Math.max(-0.04, Math.min(0.04, (-accelReal * 0.004 - this.fCorte / F_STALL * 0.015))) * dt * 2.2;
+
+    // 5. Esterçamento com perda de aderência lateral na chuva e arrasto da carga + torque assimétrico da lâmina
+    const gripGiro = 0.72 + 0.28 * (1 - m * 0.80);
+    const dragCargaGiro = 1 - 0.20 * Math.min(1, ratioCarga);
+    const torqueBias = Math.max(-0.22, Math.min(0.22, this.torqueGiro * 0.14));
+    const wAlvo = cmd.dir * 0.88 * gripGiro * dragCargaGiro + torqueBias * (Math.abs(this.v) > 0.05 ? 1 : 0);
+    const respGiro = 4.2 + 2.4 * (1 - m);
+    this.w += (wAlvo - this.w) * Math.min(1, respGiro * dt);
+    this.yaw += this.w * dt;
+
+    // 6. Atualização de posição no mapa
+    const lim = HALF - 5;
+    const cY2 = Math.cos(this.yaw), sY2 = Math.sin(this.yaw);
+    this.x = Math.max(-lim, Math.min(lim, this.x + cY2 * this.v * dt));
+    this.z = Math.max(-lim, Math.min(lim, this.z + sY2 * this.v * dt));
+
+    // Avanço visual das esteiras (acelera em falso quando patina!)
+    const slipSpin = this.patina * 2.6 * (dirCmd !== 0 ? dirCmd : (Math.abs(this.v) > 0.05 ? Math.sign(this.v) : 1));
+    this.faseE += (this.v + this.w * 1.1 + slipSpin) * dt;
+    this.faseD += (this.v - this.w * 1.1 + slipSpin) * dt;
+
+    this.esteiras(dt);
+  }
+
+  /* Motor principal de terraplenagem por fatias: corta, carrega, rola lateralmente, preenche buracos, transborda bermas e leiras */
+  laminar(dt) {
+    const m = Solo.molhado;
+    const capSlice = SLICE_CAP_BASE * (1 + 0.12 * m);
+    const out = this._out;
+    const cf = this.cargaFatias;
+    const distPasso = Math.abs(this.v) * dt;
+
+    let dVCutTotal = 0;
+    let wCorte = 0;
+    let profSoma = 0, profMax = 0;
+    let hardWeighted = 0, hardWeight = 0;
+    let torqueMoment = 0;
+    let cargaTotal = 0;
+
+    if (this.v > 0.02) {
+      for (let s = 0; s < NF; s++) {
+        const l = -BLADE_HALF_W + s * SLICE_W;
+
+        // Amostra geométrica à frente (bx=0.35 -> face de corte) e sob o fio (bx=0.05 -> lábio traseiro)
+        this.bladeWorldPos(0.35, 0.0, l, out);
+        const kLead = Solo.id(out[0], out[2]);
+        const wyLead = out[1];
+
+        this.bladeWorldPos(0.05, 0.0, l, out);
+        const kLip = Solo.id(out[0], out[2]);
+        const wyLip = out[1];
+
+        // 1. Medição contínua da penetração (sem pico artificial por fronteira de célula)
+        const diffLead = Solo.h[kLead] - wyLead;
+        const diffLip = Solo.h[kLip] - wyLip;
+
+        // Frente da berma quando a lâmina já está cheia
+        this.bladeWorldPos(0.95, 0.0, l, out);
+        const kFwd = Solo.id(out[0], out[2]);
+        const bermH = cf[s] >= capSlice * 0.85 ? Math.max(0, Solo.h[kFwd] - wyLead) : 0;
+
+        const geomD = Math.min(0.65, Math.max(0, diffLead, diffLip) * 0.78 + bermH * 0.22);
+        if (geomD > 0.008) {
+          wCorte += SLICE_W;
+          profSoma += geomD;
+          if (geomD > profMax) profMax = geomD;
+        }
+
+        // 2. Corte progressivo na face frontal (volume varrido = altura * largura_fatia * distPasso)
+        if (diffLead > 0.002) {
+          const dVMax = Math.min(diffLead, 0.85) * SLICE_W * distPasso * 1.15;
+          const dV = Math.min(diffLead * CELL_AREA * 0.52, dVMax);
+          if (dV > 1e-6) {
+            const dh = dV / CELL_AREA;
+            const soltoFrac = Math.min(1, Solo.solto[kLead] / Math.max(1e-4, dh));
+            const hard = soltoFrac * 1.0 + (1 - soltoFrac) * 1.45 + Solo.grama[kLead] * 0.20;
+            Solo.h[kLead] -= dh;
+            Solo.solto[kLead] = Math.max(0, Solo.solto[kLead] - dh);
+            Solo.grama[kLead] = 0;
+            cf[s] += dV;
+            this.fluxo += dh;
+            dVCutTotal += dV;
+            hardWeighted += hard * dV;
+            hardWeight += dV;
+            torqueMoment += hard * dV * l;
+          }
+        }
+
+        // 3. Raspagem final no lábio de corte OU preenchimento automático de buracos!
+        if (diffLip > 0.002) {
+          const dh = Math.min(diffLip, 0.18);
+          const dV = dh * CELL_AREA * 0.54;
+          const dhCell = dV / CELL_AREA;
+          const soltoFrac = Math.min(1, Solo.solto[kLip] / Math.max(1e-4, dhCell));
+          const hard = soltoFrac * 1.0 + (1 - soltoFrac) * 1.45 + Solo.grama[kLip] * 0.20;
+          Solo.h[kLip] -= dhCell;
+          Solo.solto[kLip] = Math.max(0, Solo.solto[kLip] - dhCell);
+          Solo.grama[kLip] = 0;
+          cf[s] += dV;
+          this.fluxo += dhCell;
+          dVCutTotal += dV;
+          hardWeighted += hard * dV;
+          hardWeight += dV;
+          torqueMoment += hard * dV * l;
+        } else if (diffLip < -0.002 && cf[s] > 1e-5) {
+          // Preenche depressões/buracos abaixo do fio da lâmina conservando volume exato!
+          const gap = -diffLip;
+          let dVFill;
+          if (gap > 0.25) {
+            // Se a lâmina foi levantada no ar, drena suavemente sob gravidade em vez de flutuar
+            dVFill = Math.min(cf[s], gap * CELL_AREA * 0.54, dt * 1.15);
+          } else {
+            dVFill = Math.min(cf[s], gap * CELL_AREA * 0.55 * Math.min(1, 0.50 + distPasso / 0.10));
+          }
+          if (dVFill > 1e-6) {
+            const dhFill = dVFill / CELL_AREA;
