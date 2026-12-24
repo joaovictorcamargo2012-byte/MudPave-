@@ -1,1 +1,1901 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>MUDPAVE</title>
+<meta name="claude:search" content="MUDPAVE é um jogo 3D de terraplenagem no navegador, um simulador de construção em que se dirige um trator de esteiras com lâmina. O jogador empurra terra que se acumula e desmorona, e nivela um quadrado marcado para ganhar dinheiro no jogo. Tem grama, árvores, pedras, chuva, som de motor, esteiras e terra, menu de volumes e controles de toque.">
+<style>
+  :root {
+    --bg-glass: rgba(15, 19, 24, 0.76);
+    --bg-glass-strong: rgba(15, 19, 24, 0.90);
+    --border-subtle: rgba(255, 255, 255, 0.13);
+    --border-strong: rgba(255, 255, 255, 0.24);
+    --text-primary: #f1f5f9;
+    --text-secondary: #94a3b8;
+    --accent-green: #10b981;
+    --accent-green-soft: rgba(16, 185, 129, 0.18);
+    --accent-orange: #f97316;
+    --accent-orange-soft: rgba(249, 115, 22, 0.22);
+    --accent-red: #ef4444;
+    --safe-top: max(12px, env(safe-area-inset-top, 0px));
+    --safe-right: max(14px, env(safe-area-inset-right, 0px));
+    --safe-bottom: max(22px, calc(env(safe-area-inset-bottom, 0px) + 12px));
+    --safe-left: max(14px, env(safe-area-inset-left, 0px));
+    --font-ui: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
 
+  * {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html, body {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+    background: #141920;
+    color: var(--text-primary);
+    font: 13px/1.35 var(--font-ui);
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  canvas {
+    position: fixed;
+    inset: 0;
+    display: block;
+    touch-action: none;
+  }
+
+  [hidden] { display: none !important; }
+
+  /* ===== HUD SUPERIOR ESQUERDO (TELEMETRIA) ===== */
+  #hud {
+    position: fixed;
+    top: var(--safe-top);
+    left: var(--safe-left);
+    width: min(260px, calc(100vw - var(--safe-left) - var(--safe-right) - 126px));
+    background: var(--bg-glass);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--border-subtle);
+    border-radius: 14px;
+    padding: 10px 12px;
+    pointer-events: none;
+    z-index: 2;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  }
+
+  .hud-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+
+  .brand {
+    font-weight: 800;
+    font-size: 14px;
+    letter-spacing: 0.12em;
+    color: var(--text-primary);
+  }
+
+  .money-badge {
+    font-weight: 700;
+    font-size: 12px;
+    color: var(--accent-green);
+    background: var(--accent-green-soft);
+    border: 1px solid rgba(16, 185, 129, 0.35);
+    padding: 2px 7px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+
+  .prog-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--text-secondary);
+    margin-bottom: 4px;
+  }
+
+  .prog-row strong {
+    color: var(--text-primary);
+    font-weight: 700;
+  }
+
+  .prog-track {
+    width: 100%;
+    height: 6px;
+    background: rgba(255, 255, 255, 0.1);
+    border-radius: 999px;
+    overflow: hidden;
+    margin-bottom: 8px;
+  }
+
+  #barraFill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, #059669, #10b981);
+    border-radius: 999px;
+    transition: width 0.15s ease-out;
+  }
+
+  .telemetry-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+
+  .t-cell {
+    background: rgba(255, 255, 255, 0.045);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    border-radius: 8px;
+    padding: 4px 6px;
+    text-align: center;
+  }
+
+  .t-cell span {
+    display: block;
+    font-size: 9px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-secondary);
+  }
+
+  .t-cell strong {
+    display: block;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--text-primary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .hud-status {
+    margin-top: 6px;
+    font-size: 10.5px;
+    color: var(--text-secondary);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .hud-status.patina {
+    color: var(--accent-orange);
+    font-weight: 700;
+  }
+
+  .hud-status.ok {
+    color: var(--accent-green);
+    font-weight: 700;
+  }
+
+  /* ===== BARRA SUPERIOR DIREITA (UTILITÁRIOS) ===== */
+  #topbar {
+    position: fixed;
+    top: var(--safe-top);
+    right: var(--safe-right);
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    z-index: 3;
+  }
+
+  .util-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 96px;
+    height: 36px;
+    padding: 0 11px;
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+    background: var(--bg-glass);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    color: var(--text-primary);
+    font: 600 11.5px var(--font-ui);
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: background 0.14s, border-color 0.14s, transform 0.1s;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.24);
+  }
+
+  .util-btn svg {
+    width: 14px;
+    height: 14px;
+    stroke: currentColor;
+    flex-shrink: 0;
+  }
+
+  .util-btn:active {
+    transform: scale(0.95);
+    background: rgba(255, 255, 255, 0.14);
+  }
+
+  .util-btn.on {
+    border-color: rgba(16, 185, 129, 0.55);
+    background: rgba(16, 185, 129, 0.18);
+    color: #d1fae5;
+  }
+
+  /* ===== CONTROLES DE OPERAÇÃO (ERGONÔMICOS E SEGUROS) ===== */
+  #controls-layer {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 2;
+  }
+
+  .ctrl-left {
+    position: fixed;
+    left: var(--safe-left);
+    bottom: var(--safe-bottom);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    pointer-events: none;
+  }
+
+  .gear-toggle {
+    display: inline-flex;
+    align-items: center;
+    background: var(--bg-glass);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--border-subtle);
+    border-radius: 11px;
+    padding: 3px;
+    gap: 3px;
+    pointer-events: auto;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  }
+
+  .gear-btn {
+    border: 0;
+    background: transparent;
+    color: var(--text-secondary);
+    font: 700 10.5px var(--font-ui);
+    letter-spacing: 0.04em;
+    padding: 6px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: background 0.14s, color 0.14s;
+  }
+
+  .gear-btn.active[data-gear="1"] {
+    background: var(--accent-green-soft);
+    color: #6ee7b7;
+  }
+
+  .gear-btn.active[data-gear="-1"] {
+    background: var(--accent-orange-soft);
+    color: #fdba74;
+  }
+
+  .steer-row {
+    display: flex;
+    gap: 10px;
+    pointer-events: auto;
+  }
+
+  .op-btn {
+    width: 62px;
+    height: 62px;
+    border: 1px solid var(--border-subtle);
+    border-radius: 15px;
+    background: var(--bg-glass);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    color: var(--text-primary);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    font: 600 9.5px var(--font-ui);
+    letter-spacing: 0.02em;
+    touch-action: none;
+    cursor: pointer;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.30);
+    transition: transform 0.08s ease, background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+  }
+
+  .op-btn svg {
+    width: 22px;
+    height: 22px;
+    stroke: currentColor;
+    stroke-width: 2.2;
+    fill: none;
+  }
+
+  .op-btn.active,
+  .op-btn:active {
+    transform: scale(0.93);
+    background: rgba(249, 115, 22, 0.22);
+    border-color: rgba(249, 115, 22, 0.65);
+    color: #fff;
+  }
+
+  .op-btn.steer.active,
+  .op-btn.steer:active {
+    background: rgba(16, 185, 129, 0.22);
+    border-color: rgba(16, 185, 129, 0.65);
+  }
+
+  .ctrl-right {
+    position: fixed;
+    right: var(--safe-right);
+    bottom: var(--safe-bottom);
+    display: flex;
+    align-items: flex-end;
+    gap: 12px;
+    pointer-events: none;
+  }
+
+  .blade-cluster {
+    display: grid;
+    grid-template-columns: repeat(2, 54px);
+    grid-template-rows: repeat(2, 52px);
+    gap: 8px;
+    pointer-events: auto;
+  }
+
+  .blade-cluster .op-btn {
+    width: 54px;
+    height: 52px;
+    border-radius: 13px;
+    font-size: 9px;
+  }
+
+  .blade-cluster .op-btn svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  /* ===== PEDAIS 3D (TOQUE CONTÍNUO, SEM ARRASTAR) ===== */
+  .pedals-cluster {
+    display: flex;
+    align-items: flex-end;
+    gap: 10px;
+    pointer-events: auto;
+    perspective: 420px;
+  }
+
+  .pedal {
+    position: relative;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-bottom: 5px solid #090c10;
+    border-radius: 10px 10px 14px 14px;
+    background:
+      repeating-linear-gradient(
+        0deg,
+        rgba(255, 255, 255, 0.06) 0px,
+        rgba(255, 255, 255, 0.06) 3px,
+        rgba(0, 0, 0, 0.34) 3px,
+        rgba(0, 0, 0, 0.34) 9px
+      ),
+      linear-gradient(180deg, #2d343e 0%, #171c22 55%, #0e1217 100%);
+    box-shadow:
+      inset 0 2px 3px rgba(255, 255, 255, 0.16),
+      inset 0 -6px 10px rgba(0, 0, 0, 0.65),
+      0 10px 22px rgba(0, 0, 0, 0.45);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    padding: 9px 4px 10px;
+    color: var(--text-primary);
+    touch-action: none;
+    cursor: pointer;
+    transform-origin: bottom center;
+    transform: rotateX(0deg) translateY(0px);
+    transition: box-shadow 0.08s ease, border-color 0.08s ease;
+    will-change: transform;
+  }
+
+  .pedal::after {
+    content: "";
+    position: absolute;
+    left: 16%;
+    right: 16%;
+    top: 8px;
+    height: 3px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.18);
+    pointer-events: none;
+  }
+
+  .pedal-brake {
+    width: 62px;
+    height: 82px;
+  }
+
+  .pedal-brake::after {
+    background: rgba(239, 68, 68, 0.65);
+  }
+
+  .pedal-gas {
+    width: 56px;
+    height: 112px;
+  }
+
+  .pedal-gas::after {
+    background: rgba(16, 185, 129, 0.72);
+  }
+
+  .pedal-label {
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+    pointer-events: none;
+  }
+
+  .pedal-gas.pressed {
+    border-color: rgba(16, 185, 129, 0.72);
+    box-shadow:
+      inset 0 2px 6px rgba(16, 185, 129, 0.25),
+      inset 0 -4px 8px rgba(0, 0, 0, 0.75),
+      0 3px 12px rgba(16, 185, 129, 0.22);
+  }
+
+  .pedal-brake.pressed {
+    border-color: rgba(239, 68, 68, 0.72);
+    box-shadow:
+      inset 0 2px 6px rgba(239, 68, 68, 0.25),
+      inset 0 -4px 8px rgba(0, 0, 0, 0.75),
+      0 3px 12px rgba(239, 68, 68, 0.24);
+  }
+
+  /* ===== MENU INICIAL ===== */
+  #menu {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at center, rgba(15, 19, 24, 0.52), rgba(10, 12, 16, 0.84));
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    z-index: 10;
+    padding: 20px;
+  }
+
+  .cartao {
+    width: min(320px, 100%);
+    background: var(--bg-glass-strong);
+    border: 1px solid var(--border-strong);
+    border-radius: 20px;
+    padding: 28px 22px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+    text-align: center;
+  }
+
+  .cartao b {
+    font-weight: 900;
+    font-size: 34px;
+    letter-spacing: 0.14em;
+    color: var(--text-primary);
+    line-height: 1;
+  }
+
+  .cartao p {
+    margin: 0 0 8px;
+    font-size: 12.5px;
+    color: var(--text-secondary);
+  }
+
+  .btn-primary,
+  .btn-secondary {
+    width: 100%;
+    height: 46px;
+    border-radius: 12px;
+    font: 700 14px var(--font-ui);
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: transform 0.1s, opacity 0.15s;
+  }
+
+  .btn-primary {
+    background: var(--accent-green);
+    color: #06281e;
+  }
+
+  .btn-secondary {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: var(--border-subtle);
+    color: var(--text-primary);
+  }
+
+  .btn-primary:active,
+  .btn-secondary:active {
+    transform: scale(0.97);
+  }
+
+  /* ===== PAINEL DE SOM ===== */
+  #painel {
+    position: fixed;
+    z-index: 12;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    width: min(310px, calc(100vw - 32px));
+    max-height: 90vh;
+    overflow: auto;
+    background: var(--bg-glass-strong);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid var(--border-strong);
+    border-radius: 18px;
+    padding: 18px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  }
+
+  #painel h2 {
+    margin: 0 0 12px;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text-primary);
+  }
+
+  #painel label {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin: 10px 0;
+    font-size: 13px;
+    color: var(--text-secondary);
+  }
+
+  #painel input[type="range"] {
+    width: 150px;
+    accent-color: var(--accent-green);
+  }
+
+  #painel input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--accent-orange);
+  }
+
+  #fecha {
+    margin-top: 12px;
+  }
+
+  /* ===== ADAPTAÇÃO PARA TELAS MENORES E RETRATO ===== */
+  @media (max-width: 520px) {
+    .ctrl-right {
+      gap: 8px;
+    }
+    .blade-cluster {
+      grid-template-columns: repeat(2, 48px);
+      grid-template-rows: repeat(2, 46px);
+      gap: 6px;
+    }
+    .blade-cluster .op-btn {
+      width: 48px;
+      height: 46px;
+      font-size: 8.5px;
+    }
+    .op-btn {
+      width: 56px;
+      height: 56px;
+    }
+    .pedal-brake {
+      width: 52px;
+      height: 74px;
+    }
+    .pedal-gas {
+      width: 48px;
+      height: 100px;
+    }
+  }
+
+  @media (max-width: 390px) {
+    .steer-row { gap: 7px; }
+    .op-btn { width: 50px; height: 50px; border-radius: 12px; }
+    .blade-cluster {
+      grid-template-columns: repeat(2, 42px);
+      grid-template-rows: repeat(2, 42px);
+      gap: 5px;
+    }
+    .blade-cluster .op-btn { width: 42px; height: 42px; font-size: 8px; }
+    .pedal-brake { width: 46px; height: 68px; }
+    .pedal-gas { width: 44px; height: 90px; }
+  }
+
+  @media (orientation: landscape) and (max-height: 500px) {
+    :root {
+      --safe-bottom: max(16px, calc(env(safe-area-inset-bottom, 0px) + 8px));
+    }
+    #hud {
+      padding: 7px 10px;
+      width: 228px;
+    }
+    .telemetry-grid { gap: 4px; }
+    .pedal-brake { width: 54px; height: 72px; }
+    .pedal-gas { width: 50px; height: 96px; }
+    .blade-cluster {
+      grid-template-columns: repeat(2, 48px);
+      grid-template-rows: repeat(2, 44px);
+    }
+    .blade-cluster .op-btn { width: 48px; height: 44px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- TELEMETRIA SUPERIOR ESQUERDA -->
+<div id="hud">
+  <div class="hud-head">
+    <span class="brand">MUDPAVE</span>
+    <span class="money-badge" id="dinheiroBadge">R$ 0</span>
+  </div>
+  <div class="prog-row">
+    <span>Nivelamento (meta 85%)</span>
+    <strong id="progPct">0%</strong>
+  </div>
+  <div class="prog-track"><div id="barraFill"></div></div>
+  <div class="telemetry-grid">
+    <div class="t-cell"><span>Lâmina</span><strong id="valLamina">0.30m</strong></div>
+    <div class="t-cell"><span>Cota</span><strong id="valCota">0.00m</strong></div>
+    <div class="t-cell"><span>Carga</span><strong id="valCarga">0.0m³</strong></div>
+  </div>
+  <div class="hud-status" id="infoStatus">Pronto para operação</div>
+</div>
+
+<!-- UTILITÁRIOS SUPERIORES DIREITOS -->
+<div id="topbar">
+  <button class="util-btn" id="chuva">
+    <svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M16 13v4M8 13v4M12 15v4M20 16.58A5 5 0 0 0 18 7h-1.26A8 8 0 1 0 4 15.25"/></svg>
+    <span id="chuvaTxt">Chuva</span>
+  </button>
+  <button class="util-btn" id="reset">
+    <svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+    <span>Reiniciar</span>
+  </button>
+  <button class="util-btn" id="btSom">
+    <svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+    <span>Som</span>
+  </button>
+</div>
+
+<!-- CONTROLES ERGONÔMICOS -->
+<div id="controls-layer">
+  <!-- Esquerda: Seletor Frente/Ré + Direção -->
+  <div class="ctrl-left">
+    <div class="gear-toggle" role="group" aria-label="Sentido da marcha">
+      <button class="gear-btn active" id="gearFwd" data-gear="1">D · FRENTE</button>
+      <button class="gear-btn" id="gearRev" data-gear="-1">R · RÉ</button>
+    </div>
+    <div class="steer-row">
+      <button class="op-btn steer" data-k="e" aria-label="Virar à esquerda">
+        <svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
+        <span>ESQ</span>
+      </button>
+      <button class="op-btn steer" data-k="d" aria-label="Virar à direita">
+        <svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+        <span>DIR</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Direita: Lâmina + Pedais 3D -->
+  <div class="ctrl-right">
+    <div class="blade-cluster">
+      <button class="op-btn" data-k="ie" aria-label="Inclinar à esquerda">
+        <svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+        <span>INC -</span>
+      </button>
+      <button class="op-btn" data-k="sobe" aria-label="Subir lâmina">
+        <svg viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></svg>
+        <span>SOBE</span>
+      </button>
+      <button class="op-btn" data-k="id" aria-label="Inclinar à direita">
+        <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
+        <span>INC +</span>
+      </button>
+      <button class="op-btn" data-k="desce" aria-label="Descer lâmina">
+        <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+        <span>DESCE</span>
+      </button>
+    </div>
+
+    <div class="pedals-cluster">
+      <button class="pedal pedal-brake" id="pedalBrake" aria-label="Pedal de freio">
+        <span class="pedal-label">Freio</span>
+      </button>
+      <button class="pedal pedal-gas" id="pedalGas" aria-label="Pedal de acelerador">
+        <span class="pedal-label">Acel</span>
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- MENU INICIAL -->
+<div id="menu">
+  <div class="cartao">
+    <b>MUDPAVE</b>
+    <p>Simulador 3D de terraplenagem com controles progressivos</p>
+    <button class="btn-primary" id="comecar">Toque para começar</button>
+    <button class="btn-secondary" id="abreSom">Configurações de som</button>
+  </div>
+</div>
+
+<!-- PAINEL DE SOM -->
+<div id="painel" hidden>
+  <h2>Configurações de áudio</h2>
+  <label>Geral<input type="range" data-vol="geral"></label>
+  <label>Motor<input type="range" data-vol="motor"></label>
+  <label>Máquina<input type="range" data-vol="efeitos"></label>
+  <label>Ambiente<input type="range" data-vol="ambiente"></label>
+  <label>Música<input type="range" data-vol="musica"></label>
+  <label>Silenciar tudo<input type="checkbox" id="mudo"></label>
+  <button class="btn-secondary" id="fecha">Fechar</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+/* 1. SOLO: mapa de alturas com camada solta; conservação exata de volume e desmoronamento isotrópico */
+const N = 128, C = .5, HALF = (N - 1) * C / 2, CELL_AREA = C * C;
+const NF = 17, SLICE_W = .25, BLADE_HALF_W = 2.0, SLICE_CAP_BASE = .35; // 17 fatias * 0.25m = 4.25m, ~5.95m³ máx seco
+
+const Solo = {
+  h: new Float32Array(N * N),
+  solto: new Float32Array(N * N),
+  grama: new Float32Array(N * N),
+  marca: new Float32Array(N * N),
+  molhado: 0,
+  tick: 0,
+  chuvaLinha: 1,
+
+  id(x, z) {
+    const i = Math.max(0, Math.min(N - 1, Math.round((x + HALF) / C)));
+    const j = Math.max(0, Math.min(N - 1, Math.round((z + HALF) / C)));
+    return j * N + i;
+  },
+
+  alt(x, z) {
+    const u = Math.max(0, Math.min(N - 1.001, (x + HALF) / C));
+    const v = Math.max(0, Math.min(N - 1.001, (z + HALF) / C));
+    const i = u | 0, j = v | 0, a = u - i, b = v - j, k = j * N + i, h = this.h;
+    return (h[k] * (1 - a) + h[k + 1] * a) * (1 - b) + (h[k + N] * (1 - a) + h[k + N + 1] * a) * b;
+  },
+
+  mover(de, para, q) {
+    if (de === para || q <= 0) return;
+    this.h[de] -= q;
+    this.h[para] += q;
+    this.solto[de] = Math.max(0, this.solto[de] - q);
+    this.solto[para] += q;
+    this.grama[de] = this.grama[para] = 0;
+  },
+
+  /* Ângulo de repouso com varredura alternada e diagonal: cones redondos, barrancos secos vs lama escorrendo */
+  assentar(x, z, r) {
+    const c = this.id(x, z), ci = c % N, cj = c / N | 0;
+    const m = this.molhado;
+    const L = (.68 - .32 * m) * C, D = (1.65 - .30 * m) * C;
+    const Ld = L * 1.4142, Dd = D * 1.4142;
+    const h = this.h, s = this.solto;
+    const iMin = Math.max(1, ci - r), iMax = Math.min(N - 2, ci + r);
+    const jMin = Math.max(1, cj - r), jMax = Math.min(N - 2, cj + r);
+    const rev = (this.tick++ & 1) !== 0;
+    const diagOff = (this.tick & 2) ? N - 1 : N + 1;
+    const jStart = rev ? jMax : jMin, jEnd = rev ? jMin - 1 : jMax + 1, jStep = rev ? -1 : 1;
+    const iStart = rev ? iMax : iMin, iEnd = rev ? iMin - 1 : iMax + 1, iStep = rev ? -1 : 1;
+
+    for (let j = jStart; j !== jEnd; j += jStep) {
+      const row = j * N;
+      for (let i = iStart; i !== iEnd; i += iStep) {
+        const k = row + i;
+        // 2 vizinhos ortogonais (+1, +N) + 1 diagonal alternado para evitar viés em losango
+        for (let e = 0; e < 3; e++) {
+          const n = e === 0 ? k + 1 : (e === 1 ? k + N : k + diagOff);
+          const lim = e < 2 ? L : Ld;
+          const dLim = e < 2 ? D : Dd;
+          const d = h[k] - h[n], absd = d < 0 ? -d : d;
+          if (absd <= lim) continue;
+          const a = d > 0 ? k : n;
+          let q = Math.min((absd - lim) * (e < 2 ? .21 : .14), s[a]);
+          if (absd > dLim) q = Math.max(q, (absd - dLim) * (e < 2 ? .18 : .12));
+          if (q > 1e-4) this.mover(a, a === k ? n : k, q);
+        }
+      }
+    }
+  },
+
+  /* Erosão leve distribuída em faixas pelo mapa durante a chuva (custo mínimo por frame) */
+  assentarChuva() {
+    const m = this.molhado;
+    if (m < .2) return null;
+    const L = (.68 - .32 * m) * C, D = (1.65 - .30 * m) * C;
+    const h = this.h, s = this.solto;
+    const j0 = this.chuvaLinha;
+    const j1 = Math.min(N - 2, j0 + 3);
+    let mudou = false;
+    for (let j = j0; j <= j1; j++) {
+      const row = j * N;
+      for (let i = 1; i < N - 1; i++) {
+        const k = row + i;
+        for (let e = 0; e < 2; e++) {
+          const n = e === 0 ? k + 1 : k + N;
+          const d = h[k] - h[n], absd = d < 0 ? -d : d;
+          if (absd <= L) continue;
+          const a = d > 0 ? k : n;
+          let q = Math.min((absd - L) * .12 * m, s[a]);
+          if (absd > D) q = Math.max(q, (absd - D) * .10 * m);
+          if (q > 3e-4) {
+            this.mover(a, a === k ? n : k, q);
+            mudou = true;
+          }
+        }
+      }
+    }
+    this.chuvaLinha = j1 + 1 >= N - 1 ? 1 : j1 + 1;
+    return mudou ? [j0 - 1, j1 + 1] : null;
+  },
+
+  gerar() {
+    const R = (i, j) => { const t = Math.sin(i * 127.1 + j * 311.7) * 43758.5; return t - Math.floor(t); };
+    const ruido = (x, y) => {
+      const i = Math.floor(x), j = Math.floor(y);
+      let a = x - i, b = y - j;
+      a *= a * (3 - 2 * a); b *= b * (3 - 2 * b);
+      return (R(i, j) * (1 - a) + R(i + 1, j) * a) * (1 - b) + (R(i, j + 1) * (1 - a) + R(i + 1, j + 1) * a) * b;
+    };
+    this.tick = 0;
+    this.chuvaLinha = 1;
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const k = j * N + i, x = i * C - HALF, z = j * C - HALF;
+      const borda = Math.min(1, Math.min(i, j, N - 1 - i, N - 1 - j) / 16);
+      const obra = Math.max(0, Math.min(1, (Math.max(Math.abs(x - 10), Math.abs(z)) - 7) / 5));
+      let y = (ruido(x / 11 + 9, z / 11) * 2.4 + ruido(x / 3.5, z / 3.5) * .35 - 1) * borda * obra;
+      y += (1 - obra) * (ruido(x / 2.6, z / 2.6) - .5) * 1.9;
+      const m = Math.max(0, 1 - Math.hypot(x + 2, z - 9) / 5) * 2.4;
+      this.solto[k] = m;
+      this.h[k] = y + m;
+      this.grama[k] = m > 0 || obra < .5 ? 0 : 1;
+      this.marca[k] = 0;
+    }
+  }
+};
+
+/* 2. MÁQUINA: trator de esteiras 22t com força bruta equilibrada, tração de Coulomb e transporte conservado por fatias */
+const MASSA_TRATOR = 22000; // kg (mais peso e embalo de máquina pesada)
+const GRAV = 9.81;
+const V_MAX_FWD = 3.5;      // m/s
+const V_MAX_REV = 2.5;      // m/s
+const F_STALL = 195000;     // N (~195 kN de força bruta na barra de tração)
+
+class Trator {
+  constructor() {
+    Object.assign(this, {
+      x: -6, z: 0, yaw: 0, v: 0, w: 0, y: Solo.alt(-6, 0), vy: 0,
+      pitch: 0, roll: 0, lamina: .3, tilt: 0, carga: 0, fluxo: 0,
+      faseE: 0, faseD: 0, patina: 0,
+      // Telemetria e estado físico avançado
+      cargaFatias: new Float32Array(NF),
+      profCorte: 0, profMax: 0, larguraCorte: 0, durezaCorte: 1.0,
+      fCorte: 0, fCarga: 0, fRolamento: 0, fInclinacao: 0, fTracaoMax: 195000, fMotor: 0,
+      esforco: 0, torqueGiro: 0, tracaoLocal: .96, soltoSob: 0, gramaSob: 0, afundamento: 0,
+      // Cache trigonométrico (evita recálculos e lixo de memória)
+      _out: [0, 0, 0],
+      _cosY: 1, _sinY: 0, _cosP: 1, _sinP: 0, _cosR: 1, _sinR: 0, _cosA: 1, _sinA: 0
+    });
+  }
+
+  pos(f, l) {
+    const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
+    return [this.x + c * f - s * l, this.z + s * f + c * l];
+  }
+
+  _atualizarTrig() {
+    this._cosY = Math.cos(this.yaw);
+    this._sinY = Math.sin(this.yaw);
+    this._cosP = Math.cos(this.pitch);
+    this._sinP = Math.sin(this.pitch);
+    this._cosR = Math.cos(this.roll);
+    this._sinR = Math.sin(this.roll);
+    const alpha = -Math.atan(this.tilt);
+    this._cosA = Math.cos(alpha);
+    this._sinA = Math.sin(alpha);
+  }
+
+  /* Converte ponto local (bx, by, bl) dentro de lam (com bx=0.10 no fio de corte) para mundo 3D exato (Euler YZX) */
+  bladeWorldPos(bx, by, bl, out) {
+    const xTr = 2.6 + bx;
+    const yTr = this.lamina + by * this._cosA - bl * this._sinA;
+    const zTr = by * this._sinA + bl * this._cosA;
+    // Rx(-roll)
+    const y1 = yTr * this._cosR + zTr * this._sinR;
+    const z1 = -yTr * this._sinR + zTr * this._cosR;
+    // Rz(pitch)
+    const x2 = xTr * this._cosP - y1 * this._sinP;
+    const y2 = xTr * this._sinP + y1 * this._cosP;
+    // Ry(-yaw) + translação do chassi
+    out[0] = this.x + x2 * this._cosY - z1 * this._sinY;
+    out[1] = this.y - 0.03 - this.afundamento + y2;
+    out[2] = this.z + x2 * this._sinY + z1 * this._cosY;
+    return out;
+  }
+
+  /* Altura exata do fio de corte no mundo para um deslocamento lateral l */
+  fioAltura(l) {
+    this._atualizarTrig();
+    return this.bladeWorldPos(0.10, 0.0, l, this._out)[1];
+  }
+
+  passo(dt, cmd) {
+    const m = Solo.molhado;
+
+    // 1. Hidráulica da lâmina (velocidade responsiva)
+    this.lamina = Math.max(-.65, Math.min(1.45, this.lamina + cmd.sobe * .72 * dt));
+    this.tilt = Math.max(-.22, Math.min(.22, this.tilt + cmd.incl * .18 * dt));
+
+    // 2. Suspensão e leitura do solo sob as esteiras (10 sapatas = 5 por lado)
+    const cY = Math.cos(this.yaw), sY = Math.sin(this.yaw);
+    let soma = 0, sf = 0, ff = 0, eH = 0, dH = 0, soltoAcc = 0, gramaAcc = 0;
+    for (let side = 0; side < 2; side++) {
+      const l = side === 0 ? -1.1 : 1.1;
+      for (let idx = 0; idx < 5; idx++) {
+        const f = -1.6 + idx * 0.8;
+        const wx = this.x + cY * f - sY * l;
+        const wz = this.z + sY * f + cY * l;
+        const h = Solo.alt(wx, wz);
+        const k = Solo.id(wx, wz);
+        soma += h; sf += h * f; ff += f * f;
+        if (side === 0) eH += h; else dH += h;
+        soltoAcc += Math.min(1, Solo.solto[k] * 2.5);
+        gramaAcc += Solo.grama[k];
+      }
+    }
+    this.soltoSob = soltoAcc * 0.1;
+    this.gramaSob = gramaAcc * 0.1;
+
+    // Afundamento sutil das sapatas em lama fofa saturada
+    const afAlvo = 0.035 * m * (0.3 + 0.7 * this.soltoSob);
+    this.afundamento += (afAlvo - this.afundamento) * Math.min(1, 5 * dt);
+
+    const chao = soma * 0.1;
+    const kSusp = Math.min(1, 8 * dt);
+    this.vy += ((chao - this.y) * 90 - this.vy * 15) * dt;
+    this.y += this.vy * dt;
+    this.pitch += (Math.atan(sf / ff) - this.pitch) * kSusp;
+    this.roll += (Math.atan((dH - eH) / 5 / 2.2) - this.roll) * kSusp;
+
+    // 3. Interação física lâmina <-> malha do terreno (antes das forças para usar corte/carga atuais)
+    this._atualizarTrig();
+    this.laminar(dt);
+
+    // 4. Dinâmica longitudinal realista (F = ma) com terra mais leve e trator bruto
+    const rhoSolo = 1350 + 250 * m; // kg/m³
+    const M_eff = MASSA_TRATOR + this.carga * rhoSolo * 0.35; // inércia total equilibrada
+    const N_base = MASSA_TRATOR * GRAV * Math.cos(this.pitch) * Math.cos(this.roll);
+
+    // Força de corte fluida (sente o corte fundo e o ronco do motor, mas não trava o trator)
+    const engageCorte = this.v > 0.02 ? 1.0 : (cmd.acel > 0.05 ? 0.45 : (this.v < -0.02 ? 0.25 : 0.0));
+    const fcAlvo = this.larguraCorte > 0.05 && this.profCorte > 0.002
+      ? this.larguraCorte * Math.pow(this.profCorte, 1.32) * 28000 * this.durezaCorte * (1 + 0.12 * m) * engageCorte
+      : 0;
+    this.fCorte += (fcAlvo - this.fCorte) * Math.min(1, dt * 10);
+
+    // Força de arraste da carga acumulada bem reduzida (~3x mais fácil de empurrar)
+    const capTotal = NF * SLICE_CAP_BASE * (1 + 0.12 * m);
+    const ratioCarga = Math.min(1.3, this.carga / capTotal);
+    const pesoSolo = this.carga * rhoSolo * GRAV;
+    const fCargaVal = pesoSolo * (0.30 + 0.22 * m) * (0.45 + 0.35 * ratioCarga);
+    this.fCarga = this.v < -0.02 ? fCargaVal * 0.15 : fCargaVal;
+
+    // Alívio vertical mínimo na dianteira para as esteiras morderem firme o chão
+    const fLift = 0.08 * this.fCorte;
+    const N_eff = Math.max(0.75 * N_base, N_base - fLift);
+
+    // Garras de aço com bem mais mordida no seco; chuva ainda escorrega, mas sem paralisar
+    const muSeco = 0.96 - 0.06 * this.soltoSob - 0.04 * this.gramaSob;
+    const muMolhado = 0.58 - 0.14 * this.soltoSob - 0.05 * this.gramaSob;
+    const muEff = muSeco * (1 - m) + muMolhado * m;
+    this.tracaoLocal = muEff;
+    const fTracStatic = muEff * N_eff;
+    this.fTracaoMax = fTracStatic;
+
+    // Resistência ao rolamento / afundamento do trem de rodagem
+    const cRR = 0.040 + 0.020 * this.soltoSob + m * (0.028 + 0.040 * this.soltoSob);
+    this.fRolamento = cRR * N_base;
+
+    // Componente da gravidade na rampa (+ empurra para frente na descida, - puxa para trás na subida)
+    this.fInclinacao = -MASSA_TRATOR * GRAV * Math.sin(this.pitch);
+
+    // Curva de torque do motor (alto torque em baixa rotação / conversor de torque)
+    const dirCmd = cmd.acel !== 0 ? (cmd.acel > 0 ? 1 : -1) : 0;
+    const acelMag = Math.abs(cmd.acel);
+    let fMotorRaw = 0;
+    if (dirCmd !== 0) {
+      const vMax = dirCmd > 0 ? V_MAX_FWD : V_MAX_REV;
+      const vRel = Math.max(0, this.v * dirCmd);
+      const fracV = Math.min(1, vRel / vMax);
+      fMotorRaw = F_STALL * acelMag * Math.max(0, 1 - Math.pow(fracV, 1.65));
+    }
+    this.fMotor = fMotorRaw;
+
+    // Limite de aderência e patinação realista
+    const fResistTotal = this.fRolamento + this.fCarga + this.fCorte;
+    const fDemanda = Math.max(fMotorRaw, dirCmd !== 0 ? Math.min(fMotorRaw * 1.15, fResistTotal + Math.max(0, -this.fInclinacao * dirCmd)) : 0);
+    let patinaAlvo = 0;
+    let fDriveMag = fMotorRaw;
+    if (fMotorRaw > fTracStatic) {
+      fDriveMag = fTracStatic * 0.88; // atrito cinético de deslizamento (~12% menor que estático)
+      patinaAlvo = Math.min(1, (fDemanda - fTracStatic * 0.90) / Math.max(1000, fTracStatic * 0.45));
+    } else if (dirCmd !== 0 && fResistTotal > fTracStatic * 0.92 && m > 0.15) {
+      patinaAlvo = Math.min(1, (fResistTotal - fTracStatic * 0.92) / Math.max(1000, fTracStatic * 0.40));
+    }
+    this.patina += (patinaAlvo - this.patina) * Math.min(1, dt * (patinaAlvo > this.patina ? 7 : 5));
+
+    // Esforço do motor (0..1) usado pelo áudio para engrossar o diesel e derrubar o giro
+    const esfAlvo = dirCmd !== 0
+      ? Math.min(1, (fResistTotal + Math.max(0, -this.fInclinacao * dirCmd)) / F_STALL * acelMag + this.patina * 0.25)
+      : Math.min(0.25, this.fCorte / F_STALL);
+    this.esforco += (esfAlvo - this.esforco) * Math.min(1, dt * 6);
+
+    // Integração simplética semi-implícita: forças ativas vs dissipativas (sem oscilação ao parar)
+    const fDrive = dirCmd * fDriveMag;
+    const fFreio = cmd.freio > 0 ? Math.min(fTracStatic, cmd.freio * 220000) : 0;
+    // Transmissão hidrostática segura o trator em declives leves quando sem acelerador
+    const fHydroHold = dirCmd === 0 ? Math.min(fTracStatic, 0.82 * N_base) : 0;
+
+    let vNext = this.v + ((fDrive + this.fInclinacao) / M_eff) * dt;
+    const fPass = fResistTotal + fFreio + fHydroHold;
+    const dvPass = (fPass / M_eff) * dt;
+    if (Math.abs(vNext) <= dvPass) vNext = 0;
+    else vNext -= Math.sign(vNext) * dvPass;
+
+    // Clamping físico de velocidade máxima (com leve margem em descida íngreme escorregadia)
+    this.v = Math.max(-V_MAX_REV - 0.8, Math.min(V_MAX_FWD + 0.8, vNext));
+
+    // Pequena inclinação dinâmica do nariz (mergulho ao frear / escora sob carga)
+    const accelReal = (this.v - (vNext - ((fDrive + this.fInclinacao) / M_eff) * dt)) / Math.max(dt, 0.001);
+    this.pitch += Math.max(-0.04, Math.min(0.04, (-accelReal * 0.004 - this.fCorte / F_STALL * 0.015))) * dt * 2.2;
+
+    // 5. Esterçamento com perda de aderência lateral na chuva e arrasto da carga + torque assimétrico da lâmina
+    const gripGiro = 0.72 + 0.28 * (1 - m * 0.80);
+    const dragCargaGiro = 1 - 0.20 * Math.min(1, ratioCarga);
+    const torqueBias = Math.max(-0.22, Math.min(0.22, this.torqueGiro * 0.14));
+    const wAlvo = cmd.dir * 0.88 * gripGiro * dragCargaGiro + torqueBias * (Math.abs(this.v) > 0.05 ? 1 : 0);
+    const respGiro = 4.2 + 2.4 * (1 - m);
+    this.w += (wAlvo - this.w) * Math.min(1, respGiro * dt);
+    this.yaw += this.w * dt;
+
+    // 6. Atualização de posição no mapa
+    const lim = HALF - 5;
+    const cY2 = Math.cos(this.yaw), sY2 = Math.sin(this.yaw);
+    this.x = Math.max(-lim, Math.min(lim, this.x + cY2 * this.v * dt));
+    this.z = Math.max(-lim, Math.min(lim, this.z + sY2 * this.v * dt));
+
+    // Avanço visual das esteiras (acelera em falso quando patina!)
+    const slipSpin = this.patina * 2.6 * (dirCmd !== 0 ? dirCmd : (Math.abs(this.v) > 0.05 ? Math.sign(this.v) : 1));
+    this.faseE += (this.v + this.w * 1.1 + slipSpin) * dt;
+    this.faseD += (this.v - this.w * 1.1 + slipSpin) * dt;
+
+    this.esteiras(dt);
+  }
+
+  /* Motor principal de terraplenagem por fatias: corta, carrega, rola lateralmente, preenche buracos, transborda bermas e leiras */
+  laminar(dt) {
+    const m = Solo.molhado;
+    const capSlice = SLICE_CAP_BASE * (1 + 0.12 * m);
+    const out = this._out;
+    const cf = this.cargaFatias;
+    const distPasso = Math.abs(this.v) * dt;
+
+    let dVCutTotal = 0;
+    let wCorte = 0;
+    let profSoma = 0, profMax = 0;
+    let hardWeighted = 0, hardWeight = 0;
+    let torqueMoment = 0;
+    let cargaTotal = 0;
+
+    if (this.v > 0.02) {
+      for (let s = 0; s < NF; s++) {
+        const l = -BLADE_HALF_W + s * SLICE_W;
+
+        // Amostra geométrica à frente (bx=0.35 -> face de corte) e sob o fio (bx=0.05 -> lábio traseiro)
+        this.bladeWorldPos(0.35, 0.0, l, out);
+        const kLead = Solo.id(out[0], out[2]);
+        const wyLead = out[1];
+
+        this.bladeWorldPos(0.05, 0.0, l, out);
+        const kLip = Solo.id(out[0], out[2]);
+        const wyLip = out[1];
+
+        // 1. Medição contínua da penetração (sem pico artificial por fronteira de célula)
+        const diffLead = Solo.h[kLead] - wyLead;
+        const diffLip = Solo.h[kLip] - wyLip;
+
+        // Frente da berma quando a lâmina já está cheia
+        this.bladeWorldPos(0.95, 0.0, l, out);
+        const kFwd = Solo.id(out[0], out[2]);
+        const bermH = cf[s] >= capSlice * 0.85 ? Math.max(0, Solo.h[kFwd] - wyLead) : 0;
+
+        const geomD = Math.min(0.65, Math.max(0, diffLead, diffLip) * 0.78 + bermH * 0.22);
+        if (geomD > 0.008) {
+          wCorte += SLICE_W;
+          profSoma += geomD;
+          if (geomD > profMax) profMax = geomD;
+        }
+
+        // 2. Corte progressivo na face frontal (volume varrido = altura * largura_fatia * distPasso)
+        if (diffLead > 0.002) {
+          const dVMax = Math.min(diffLead, 0.85) * SLICE_W * distPasso * 1.15;
+          const dV = Math.min(diffLead * CELL_AREA * 0.52, dVMax);
+          if (dV > 1e-6) {
+            const dh = dV / CELL_AREA;
+            const soltoFrac = Math.min(1, Solo.solto[kLead] / Math.max(1e-4, dh));
+            const hard = soltoFrac * 1.0 + (1 - soltoFrac) * 1.45 + Solo.grama[kLead] * 0.20;
+            Solo.h[kLead] -= dh;
+            Solo.solto[kLead] = Math.max(0, Solo.solto[kLead] - dh);
+            Solo.grama[kLead] = 0;
+            cf[s] += dV;
+            this.fluxo += dh;
+            dVCutTotal += dV;
+            hardWeighted += hard * dV;
+            hardWeight += dV;
+            torqueMoment += hard * dV * l;
+          }
+        }
+
+        // 3. Raspagem final no lábio de corte OU preenchimento automático de buracos!
+        if (diffLip > 0.002) {
+          const dh = Math.min(diffLip, 0.18);
+          const dV = dh * CELL_AREA * 0.54;
+          const dhCell = dV / CELL_AREA;
+          const soltoFrac = Math.min(1, Solo.solto[kLip] / Math.max(1e-4, dhCell));
+          const hard = soltoFrac * 1.0 + (1 - soltoFrac) * 1.45 + Solo.grama[kLip] * 0.20;
+          Solo.h[kLip] -= dhCell;
+          Solo.solto[kLip] = Math.max(0, Solo.solto[kLip] - dhCell);
+          Solo.grama[kLip] = 0;
+          cf[s] += dV;
+          this.fluxo += dhCell;
+          dVCutTotal += dV;
+          hardWeighted += hard * dV;
+          hardWeight += dV;
+          torqueMoment += hard * dV * l;
+        } else if (diffLip < -0.002 && cf[s] > 1e-5) {
+          // Preenche depressões/buracos abaixo do fio da lâmina conservando volume exato!
+          const gap = -diffLip;
+          let dVFill;
+          if (gap > 0.25) {
+            // Se a lâmina foi levantada no ar, drena suavemente sob gravidade em vez de flutuar
+            dVFill = Math.min(cf[s], gap * CELL_AREA * 0.54, dt * 1.15);
+          } else {
+            dVFill = Math.min(cf[s], gap * CELL_AREA * 0.55 * Math.min(1, 0.50 + distPasso / 0.10));
+          }
+          if (dVFill > 1e-6) {
+            const dhFill = dVFill / CELL_AREA;
+            Solo.h[kLip] += dhFill;
+            Solo.solto[kLip] += dhFill;
+            Solo.grama[kLip] = 0;
+            cf[s] -= dVFill;
+            this.fluxo += dhFill * 0.65;
+          }
+        }
+
+        // 4. Transbordamento quando excede a capacidade da lâmina (forma berma à frente e leiras laterais)
+        if (cf[s] > capSlice) {
+          const ex = cf[s] - capSlice;
+          const dhEx = ex / CELL_AREA;
+          if (s <= 1 || s >= NF - 2) {
+            // Bordas da lâmina vazam 50% para fora formando leiras (windrows)
+            this.bladeWorldPos(0.45, 0.0, l + (s <= 1 ? -0.48 : 0.48), out);
+            const kWing = Solo.id(out[0], out[2]);
+            Solo.h[kWing] += dhEx * 0.50;
+            Solo.solto[kWing] += dhEx * 0.50;
+            Solo.grama[kWing] = 0;
+
+            Solo.h[kFwd] += dhEx * 0.50;
+            Solo.solto[kFwd] += dhEx * 0.50;
+            Solo.grama[kFwd] = 0;
+          } else {
+            // Centro distribui 65% logo à frente e 35% um passo adiante (onda arredondada)
+            this.bladeWorldPos(1.30, 0.0, l, out);
+            const kFar = Solo.id(out[0], out[2]);
+            Solo.h[kFwd] += dhEx * 0.65;
+            Solo.solto[kFwd] += dhEx * 0.65;
+            Solo.grama[kFwd] = 0;
+
+            Solo.h[kFar] += dhEx * 0.35;
+            Solo.solto[kFar] += dhEx * 0.35;
+            Solo.grama[kFar] = 0;
+          }
+          cf[s] -= ex;
+        }
+      }
+
+      // Espalhamento lateral dentro da concha da lâmina (inclinação INC-/INC+ direciona a terra!)
+      this.redistribuirLamina(m);
+    } else if (this.v < -0.02) {
+      // Ré: deposita a terra carregada no local e faz arraste suave (backblading) em terra solta
+      const taxaSolta = Math.min(1, (-this.v) * dt * 8.5 + 0.12);
+      for (let s = 0; s < NF; s++) {
+        const l = -BLADE_HALF_W + s * SLICE_W;
+        this.bladeWorldPos(0.25, 0.0, l, out);
+        const kDrop = Solo.id(out[0], out[2]);
+        const wy = out[1];
+
+        if (cf[s] > 1e-5) {
+          const dV = cf[s] * taxaSolta;
+          const dh = dV / CELL_AREA;
+          Solo.h[kDrop] += dh;
+          Solo.solto[kDrop] += dh;
+          Solo.grama[kDrop] = 0;
+          cf[s] -= dV;
+          this.fluxo += dh * 0.4;
+        }
+
+        // Backblading: alisa cristas soltas para trás
+        const diff = Solo.h[kDrop] - wy;
+        if (diff > 0.01 && Solo.solto[kDrop] > 0.01) {
+          this.bladeWorldPos(-0.35, 0.0, l, out);
+          const kBack = Solo.id(out[0], out[2]);
+          const q = Math.min(Solo.solto[kDrop] * 0.35, diff * 0.22 * Math.min(1, (-this.v) * dt * 10));
+          if (q > 1e-4) {
+            Solo.mover(kDrop, kBack, q);
+            this.fluxo += q * 0.5;
+            wCorte += SLICE_W * 0.5;
+            profSoma += Math.min(0.25, diff * 0.5);
+          }
+        }
+      }
+      this.redistribuirLamina(m);
+    } else {
+      // Parado: se a lâmina estiver levantada do solo, a terra despeja sob gravidade no chão
+      for (let s = 0; s < NF; s++) {
+        if (cf[s] <= 1e-5) continue;
+        const l = -BLADE_HALF_W + s * SLICE_W;
+        this.bladeWorldPos(0.25, 0.0, l, out);
+        const k = Solo.id(out[0], out[2]);
+        const clearance = out[1] - Solo.h[k];
+        if (clearance > 0.08) {
+          const dV = Math.min(cf[s], clearance * CELL_AREA * 0.5, dt * 1.15);
+          const dh = dV / CELL_AREA;
+          Solo.h[k] += dh;
+          Solo.solto[k] += dh;
+          Solo.grama[k] = 0;
+          cf[s] -= dV;
+          this.fluxo += dh * 0.5;
+        }
+      }
+    }
+
+    // Totalização da carga e suavização de telemetria
+    for (let s = 0; s < NF; s++) cargaTotal += cf[s];
+    this.carga = cargaTotal;
+
+    const kSmooth = Math.min(1, dt * 10);
+    const profAlvo = wCorte > 0 ? profSoma / (wCorte / SLICE_W) : 0;
+    this.profCorte += (profAlvo - this.profCorte) * kSmooth;
+    this.profMax += (profMax - this.profMax) * kSmooth;
+    this.larguraCorte += (wCorte - this.larguraCorte) * kSmooth;
+    const hardAlvo = hardWeight > 1e-6 ? hardWeighted / hardWeight : 1.0;
+    this.durezaCorte += (hardAlvo - this.durezaCorte) * Math.min(1, dt * 8);
+    const torqueAlvo = dVCutTotal > 1e-6 ? torqueMoment / (dVCutTotal * 0.65) : 0;
+    this.torqueGiro += (torqueAlvo - this.torqueGiro) * Math.min(1, dt * 6);
+  }
+
+  /* Fluxo lateral de terra dentro da lâmina (influenciado pela inclinação INC-/INC+ e umidade) */
+  redistribuirLamina(m) {
+    const cf = this.cargaFatias;
+    const kLat = 0.22 - 0.11 * m; // lama úmida gruda e escorre mais devagar
+    const tiltBias = (this.roll + Math.atan(this.tilt)) * 0.16;
+    for (let i = 0; i < NF - 1; i++) {
+      const diff = (cf[i] - cf[i + 1]) + tiltBias * (cf[i] + cf[i + 1] > 0.01 ? 1 : 0);
+      let q = diff * kLat;
+      if (q > 0) q = Math.min(q, cf[i] * 0.42);
+      else q = -Math.min(-q, cf[i + 1] * 0.42);
+      cf[i] -= q;
+      cf[i + 1] += q;
+    }
+  }
+
+  esteiras(dt) {
+    const anda = Math.abs(this.v) + Math.abs(this.w) + this.patina * 1.4;
+    if (anda < 0.08) return;
+    const m = Solo.molhado;
+    const cY = Math.cos(this.yaw), sY = Math.sin(this.yaw);
+    const churn = (0.035 + 0.18 * m + 0.14 * m * this.patina) * anda * dt;
+    for (const s of [-1, 1]) {
+      for (let f = -1.6; f <= 1.61; f += 0.4) {
+        const lIn = s * 1.1, lOut = s * 1.75;
+        const k = Solo.id(this.x + cY * f - sY * lIn, this.z + sY * f + cY * lIn);
+        const kOut = Solo.id(this.x + cY * f - sY * lOut, this.z + sY * f + cY * lOut);
+        Solo.marca[k] = 1;
+        Solo.grama[k] *= 1 - Math.min(1, dt * (6 + 5 * this.patina));
+        // Em lama molhada e patinando, abre sulcos reais sem afundar infinitamente
+        if (Solo.h[k] > Solo.h[kOut] - 0.18) {
+          const q = Math.min(Solo.solto[k], churn);
+          if (q > 0) Solo.mover(k, kOut, q);
+        }
+      }
+    }
+  }
+}
+
+/* 3. GRÁFICOS */
+const T = THREE, $ = i => document.getElementById(i), R = new T.WebGLRenderer({ antialias: true });
+R.setPixelRatio(Math.min(devicePixelRatio, 1.6)); R.shadowMap.enabled = true; R.shadowMap.type = T.PCFSoftShadowMap; document.body.prepend(R.domElement);
+const cena = new T.Scene(), CEU = new T.Color(0x9fc6e0), CINZA = new T.Color(0x626c74); cena.background = CEU.clone(); cena.fog = new T.Fog(CEU.clone(), 40, 95);
+const cam = new T.PerspectiveCamera(52, 1, .3, 250), tam = () => { R.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); }; addEventListener('resize', tam); tam();
+cena.add(new T.HemisphereLight(0xcfe6ff, 0x6a4a2a, .65));
+const sol = new T.DirectionalLight(0xfff0d0, .9); sol.castShadow = true; sol.shadow.mapSize.set(1024, 1024); sol.shadow.bias = -.002; Object.assign(sol.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, far: 90 }); cena.add(sol, sol.target);
+const mat = (c, o) => new T.MeshLambertMaterial(Object.assign({ color: c }, o));
+function textura() {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); g.fillStyle = '#ddd'; g.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 2600; i++) { const v = 150 + Math.random() * 105 | 0; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(Math.random() * 128, Math.random() * 128, 1 + Math.random() * 2, 1 + Math.random() * 2); }
+  const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(20, 20); return t;
+}
+function malha(geo, m, pai, x = 0, y = 0, z = 0) { const o = new T.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; pai.add(o); return o; }
+const tex = textura(), gT = new T.PlaneGeometry((N - 1) * C, (N - 1) * C, N - 1, N - 1); gT.rotateX(-Math.PI / 2);
+const P = gT.attributes.position, NR = gT.attributes.normal, cor = new T.BufferAttribute(new Float32Array(N * N * 3), 3); gT.setAttribute('color', cor);
+const chaoM = new T.Mesh(gT, mat(0xffffff, { vertexColors: true, map: tex })); chaoM.receiveShadow = true; chaoM.frustumCulled = false; cena.add(chaoM);
+for (const [w, d, x, z] of [[200, 80, 0, -HALF - 40], [200, 80, 0, HALF + 40], [80, 2 * HALF, -HALF - 40, 0], [80, 2 * HALF, HALF + 40, 0]]) {
+  const g = new T.PlaneGeometry(w, d); g.rotateX(-Math.PI / 2); malha(g, mat(0x5f7d35), cena, x, 0, z);
+}
+
+/* Atualização parcial por faixa contígua de linhas (reduz drasticamente banda de upload para a GPU) */
+let dirtyMinJ = N, dirtyMaxJ = -1;
+function _atualizarRetangulo(i0, i1, j0, j1) {
+  const h = Solo.h, m = Solo.molhado, solto = Solo.solto, grama = Solo.grama, marca = Solo.marca;
+  i0 = Math.max(0, i0); i1 = Math.min(N - 1, i1);
+  j0 = Math.max(0, j0); j1 = Math.min(N - 1, j1);
+  if (j0 < dirtyMinJ) dirtyMinJ = j0;
+  if (j1 > dirtyMaxJ) dirtyMaxJ = j1;
+  const wetEsc = 1 - .48 * m;
+  for (let j = j0; j <= j1; j++) {
+    const row = j * N;
+    for (let i = i0; i <= i1; i++) {
+      const k = row + i, y = h[k];
+      P.setY(k, y);
+      const nx = h[i ? k - 1 : k] - h[i < N - 1 ? k + 1 : k];
+      const nz = h[j ? k - N : k] - h[j < N - 1 ? k + N : k];
+      const l = Math.hypot(nx, 2 * C, nz);
+      NR.setXYZ(k, nx / l, 2 * C / l, nz / l);
+      const g = ((k * 7919) % 17) / 220;
+      const s = Math.min(1, solto[k] * 3);
+      // Diferencia terra compactada (subsolo mais escuro) de terra solta aerada (mais quente/clara)
+      let r_ = .49 + .14 * s + g, v = .33 + .08 * s + g, b = .18 + .05 * s + g * .6;
+      if (grama[k] > .5) { r_ = .33 + g; v = .48 + g; b = .19; }
+      const e = wetEsc * (marca[k] ? ((i + j) % 2 ? .66 : .80) - .06 * m : 1);
+      cor.setXYZ(k, r_ * e, v * e, b * e);
+    }
+  }
+}
+function atualizar(ci, cj, r) { _atualizarRetangulo(ci - r, ci + r, cj - r, cj + r); }
+function atualizarLinhas(j0, j1) { _atualizarRetangulo(0, N - 1, j0, j1); }
+function flushearTerreno() {
+  if (dirtyMaxJ < dirtyMinJ) return;
+  const offset = dirtyMinJ * N * 3;
+  const count = (dirtyMaxJ - dirtyMinJ + 1) * N * 3;
+  P.updateRange.offset = NR.updateRange.offset = cor.updateRange.offset = offset;
+  P.updateRange.count = NR.updateRange.count = cor.updateRange.count = count;
+  P.needsUpdate = NR.needsUpdate = cor.needsUpdate = true;
+  dirtyMinJ = N; dirtyMaxJ = -1;
+}
+
+/* cenário */
+function espalhar(geo, m, n, min, dy, esc) {
+  const o = new T.InstancedMesh(geo, m, n), d = new T.Object3D(); o.castShadow = true; o.frustumCulled = false; cena.add(o);
+  return pontos => {
+    for (let i = 0; i < n; i++) {
+      const [x, z] = pontos[i], s = esc(i);
+      d.position.set(x, (Math.abs(x) < HALF && Math.abs(z) < HALF ? Solo.alt(x, z) : 0) + dy * s, z);
+      d.scale.setScalar(s); d.rotation.y = i; d.updateMatrix(); o.setMatrixAt(i, d.matrix);
+    }
+    o.instanceMatrix.needsUpdate = true;
+  };
+}
+Solo.gerar();
+const arvores = Array.from({ length: 110 }, (_, i) => { const a = i * 2.4, r = HALF - 3 + (i * 7 % 18); return [Math.cos(a) * r, Math.sin(a) * r]; });
+espalhar(new T.CylinderGeometry(.2, .3, 2, 6), mat(0x5b3b22), 110, 0, 1, i => .8 + i % 4 * .2)(arvores);
+espalhar(new T.ConeGeometry(1.4, 3.6, 7), mat(0x2f5d2c), 110, 0, 3.3, i => .8 + i % 4 * .2)(arvores);
+espalhar(new T.DodecahedronGeometry(.35), mat(0x8b867c), 60, 0, .1, i => .4 + i % 5 * .25)(Array.from({ length: 60 }, (_, i) => { const a = i * 1.7, r = 17 + i * 3 % 13; return [Math.cos(a) * r, Math.sin(a) * r]; }));
+
+/* modelo do trator */
+const tr = new T.Group(); tr.rotation.order = 'YZX'; cena.add(tr);
+const AM = mat(0xf0a90c), PR = mat(0x1d1d1f), AC = mat(0x9aa0a6), VD = mat(0x7fb4d6, { transparent: true, opacity: .55 });
+const cx = (w, h, d, m, x, y, z, p = tr) => malha(new T.BoxGeometry(w, h, d), m, p, x, y, z);
+const cil = (r, l, m, x, y, z, p = tr) => malha(new T.CylinderGeometry(r, r, l, 12), m, p, x, y, z);
+const rodas = [], elos = [];
+for (const s of [-1, 1]) {
+  cx(3.1, .35, .4, PR, 0, .5, s * 1.1);
+  for (const [x, r] of [[-1.6, .5], [-.55, .3], [.55, .3], [1.6, .5]]) {
+    const w = cil(r, .5, AC, x, .55, s * 1.1); w.rotation.x = Math.PI / 2;
+    cx(r * 1.6, .08, .1, PR, 0, 0, 0, w).position.y = s * .27;
+    rodas.push([w, s, r]);
+  }
+  for (let i = 0; i < 34; i++) elos.push([cx(.22, .1, .72, PR, 0, 0, 0), s, i / 34]);
+  cx(3.5, .12, .7, AM, -.1, 1.2, s * 1.1);
+}
+cx(3, .55, 1.4, AM, 0, 1.15, 0); cx(1.5, .7, 1.15, AM, .85, 1.75, 0); for (let i = 0; i < 5; i++) cx(.06, .05, .9, PR, 1.62, 1.55 + i * .11, 0);
+cx(1.35, 1.15, 1.3, VD, -.6, 2.05, 0); for (const x of [-1.27, .07]) for (const z of [-.65, .65]) cx(.09, 1.2, .09, PR, x, 2.05, z); cx(1.6, .14, 1.55, AM, -.6, 2.7, 0);
+cx(.3, .3, .3, PR, -.75, 1.95, 0); cil(.09, 1.1, PR, .55, 2.5, .35); cil(.13, .2, PR, .55, 3.05, .35); cil(.12, .18, AC, -.4, 2.86, 0);
+
+const lam = new T.Group(); tr.add(lam);
+const curva = new T.CylinderGeometry(.9, .9, 4.2, 12, 1, true, Math.PI * 1.3, Math.PI * .4);
+malha(curva, mat(0xe09a08, { side: T.DoubleSide }), lam, .85, .55, 0).rotation.x = Math.PI / 2;
+cx(.16, .14, 4.25, AC, .10, .07, 0, lam); // fio de corte alinhado exatamente à física (bx = 0.10, y_bottom = 0)
+for (const s of [-1, 1]) { cx(.7, 1.05, .12, AM, .15, .55, s * 2.1, lam); cx(2.6, .18, .18, PR, -1.45, .4, s * 1.55, lam); }
+const pist = [-.6, .6].map(z => [cil(.08, 1, AC, 0, 0, 0), z]), A = new T.Vector3(), B = new T.Vector3(), UP = new T.Vector3(0, 1, 0);
+
+/* Malha dinâmica da terra rolando dentro da concha da lâmina (sincronizada com maq.cargaFatias!) */
+const gTerraLam = new T.PlaneGeometry(4.0, 1.0, NF - 1, 3);
+const COR_TERRA_SECA = new T.Color(0x9a6b3e), COR_TERRA_MOLHADA = new T.Color(0x462d1a);
+const terraLamMat = mat(0x9a6b3e, { side: T.DoubleSide, map: tex });
+const terraMound = new T.Mesh(gTerraLam, terraLamMat);
+terraMound.castShadow = terraMound.receiveShadow = true;
+terraMound.visible = false;
+lam.add(terraMound);
+const tLamPos = gTerraLam.attributes.position;
+
+function atualizarTerraLamina(maq) {
+  if (maq.carga < 0.03) {
+    terraMound.visible = false;
+    return;
+  }
+  terraMound.visible = true;
+  const m = Solo.molhado;
+  const capSlice = SLICE_CAP_BASE * (1 + 0.12 * m);
+  terraLamMat.color.copy(COR_TERRA_SECA).lerp(COR_TERRA_MOLHADA, m);
+  const cf = maq.cargaFatias;
+  for (let i = 0; i < NF; i++) {
+    const l = -BLADE_HALF_W + i * SLICE_W;
+    const h = Math.min(1.06, Math.pow(Math.max(0, cf[i]) / capSlice, 0.72) * 0.96);
+    const reach = 0.16 + h * 1.15;
+    // Row 0: crista traseira encostada na concha
+    tLamPos.setXYZ(i, 0.14 + h * 0.08, h * 0.92, l);
+    // Row 1: topo rolante da onda de terra
+    tLamPos.setXYZ(NF + i, 0.16 + reach * 0.42, h * 1.04, l);
+    // Row 2: peito dianteiro arredondado
+    tLamPos.setXYZ(NF * 2 + i, 0.16 + reach * 0.78, h * 0.56, l);
+    // Row 3: pé apoiado no solo à frente
+    tLamPos.setXYZ(NF * 3 + i, 0.16 + reach, 0.0, l);
+  }
+  tLamPos.needsUpdate = true;
+  gTerraLam.computeVertexNormals();
+}
+
+/* efeitos */
+function nuvem(n, c, s, op = .55) {
+  const g = new T.BufferGeometry(), a = new Float32Array(n * 3).fill(-99);
+  g.setAttribute('position', new T.BufferAttribute(a, 3));
+  const o = new T.Points(g, new T.PointsMaterial({ color: c, size: s, transparent: true, opacity: op, depthWrite: false }));
+  o.frustumCulled = false; cena.add(o); return [g, a];
+}
+const [gP, po] = nuvem(160, 0xc9a172, .35), vida = new Float32Array(160);
+const [gL, lm] = nuvem(90, 0x3b2615, .28, .82), vidaL = new Float32Array(90), lmVel = new Float32Array(90 * 3);
+const [gC, ch] = nuvem(900, 0xcfe4ff, .09);
+let np = 0, nl = 0;
+
+/* obra */
+const obra = { x: 10, z: 0, r: 6, alvo: 0 }, estacas = [...Array(4)].map(() => cil(.07, 1.4, mat(0xff3b30), 0, 0, 0, cena));
+const linha = new T.LineLoop(new T.BufferGeometry(), new T.LineBasicMaterial({ color: 0xffffff })); cena.add(linha);
+function novaObra() {
+  const v = [];
+  for (let x = -6; x <= 6; x += .5) for (let z = -6; z <= 6; z += .5) v.push(Solo.alt(obra.x + x, obra.z + z));
+  obra.alvo = v.sort((a, b) => a - b)[v.length >> 1];
+  const q = [[-6, -6], [6, -6], [6, 6], [-6, 6]].map(([x, z], i) => {
+    const p = new T.Vector3(obra.x + x, obra.alvo + .15, obra.z + z);
+    estacas[i].position.set(p.x, obra.alvo + .5, p.z);
+    return p;
+  });
+  linha.geometry.setFromPoints(q);
+}
+function progresso() {
+  let n = 0, t = 0;
+  for (let x = -6; x <= 6; x += .5) for (let z = -6; z <= 6; z += .5) {
+    t++;
+    if (Math.abs(Solo.alt(obra.x + x, obra.z + z) - obra.alvo) < .18) n++;
+  }
+  return n / t;
+}
+
+/* 4. CONTROLES (toque contínuo direto, sem arrastar) */
+let maq, dinheiro = 0, chove = false, paga = false, yawC = 0, pitC = .55, dist = 13;
+let marcha = 1; // 1 = frente (D), -1 = ré (R)
+let gasHeld = false, brakeHeld = false, pedalGas = 0, pedalBrake = 0;
+let lastWet = -1, toastTimer = 0;
+const k = {};
+
+function iniciar() {
+  Solo.gerar();
+  maq = new Trator();
+  novaObra();
+  paga = false;
+  lastWet = -1;
+  toastTimer = 0;
+  po.fill(-99); vida.fill(0);
+  lm.fill(-99); vidaL.fill(0);
+  atualizar(N / 2, N / 2, N);
+  flushearTerreno();
+}
+
+const gearFwd = $('gearFwd'), gearRev = $('gearRev');
+function setMarcha(g) {
+  marcha = g;
+  gearFwd.classList.toggle('active', g === 1);
+  gearRev.classList.toggle('active', g === -1);
+}
+gearFwd.onclick = () => setMarcha(1);
+gearRev.onclick = () => setMarcha(-1);
+
+const mapa = { w: 'f', arrowup: 'f', s: 'b', arrowdown: 'b', a: 'e', arrowleft: 'e', d: 'd', arrowright: 'd', q: 'sobe', e: 'desce', z: 'ie', x: 'id', ' ': 'freio' };
+for (const ev of ['keydown', 'keyup']) addEventListener(ev, e => {
+  const c = mapa[e.key.toLowerCase()];
+  if (c) { k[c] = ev == 'keydown'; e.preventDefault(); }
+});
+addEventListener('blur', () => {
+  for (const i in k) k[i] = 0;
+  gasHeld = false; brakeHeld = false;
+});
+addEventListener('contextmenu', e => e.preventDefault());
+
+document.querySelectorAll('[data-k]').forEach(b => {
+  const key = b.dataset.k;
+  const down = e => { e.preventDefault(); k[key] = 1; b.classList.add('active'); };
+  const up = () => { k[key] = 0; b.classList.remove('active'); };
+  b.addEventListener('pointerdown', down);
+  b.addEventListener('pointerup', up);
+  b.addEventListener('pointercancel', up);
+  b.addEventListener('pointerleave', up);
+});
+
+/* Pedais virtuais 3D: toque contínuo direto (sem necessidade de arrastar) */
+function bindPedal(el, isGas) {
+  let activeId = null;
+  el.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    activeId = e.pointerId;
+    el.setPointerCapture(activeId);
+    el.classList.add('pressed');
+    if (isGas) gasHeld = true; else brakeHeld = true;
+  });
+  const release = e => {
+    if (e.pointerId !== activeId) return;
+    activeId = null;
+    el.classList.remove('pressed');
+    if (isGas) gasHeld = false; else brakeHeld = false;
+  };
+  el.addEventListener('pointerup', release);
+  el.addEventListener('pointercancel', release);
+}
+const pedalGasEl = $('pedalGas'), pedalBrakeEl = $('pedalBrake');
+bindPedal(pedalGasEl, true);
+bindPedal(pedalBrakeEl, false);
+
+const dedos = new Map(), cv = R.domElement; cv.style.touchAction = 'none';
+cv.onpointerdown = e => { dedos.set(e.pointerId, e); cv.setPointerCapture(e.pointerId); };
+cv.onpointerup = cv.onpointercancel = e => dedos.delete(e.pointerId);
+cv.onpointermove = e => {
+  const a = dedos.get(e.pointerId); if (!a) return;
+  const o = [...dedos.values()].find(p => p.pointerId != e.pointerId);
+  if (o) dist = Math.max(7, Math.min(28, dist * Math.hypot(a.clientX - o.clientX, a.clientY - o.clientY) / (Math.hypot(e.clientX - o.clientX, e.clientY - o.clientY) || 1)));
+  else { yawC += (e.clientX - a.clientX) * .007; pitC = Math.max(.15, Math.min(1.3, pitC + (e.clientY - a.clientY) * .005)); }
+  dedos.set(e.pointerId, e);
+};
+
+$('chuva').onclick = () => {
+  chove = !chove;
+  $('chuva').classList.toggle('on', chove);
+  $('chuvaTxt').textContent = chove ? 'Chuva: ON' : 'Chuva';
+};
+$('reset').onclick = iniciar;
+
+/* 5. LAÇO DO JOGO: física a 60 Hz fixos */
+let ant = 0, ac = 0, q = 0; const olho = new T.Vector3();
+function quadro(t) {
+  const dt = Math.min(.06, (t - ant) / 1000 || 0); ant = t; ac += dt;
+  if (toastTimer > 0) toastTimer = Math.max(0, toastTimer - dt);
+
+  const gasTarget = (gasHeld || k.f || k.b) ? 1 : 0;
+  const brakeTarget = (brakeHeld || k.freio) ? 1 : 0;
+  pedalGas += (gasTarget - pedalGas) * Math.min(1, dt * (gasTarget > pedalGas ? 2.4 : 8.5));
+  pedalBrake += (brakeTarget - pedalBrake) * Math.min(1, dt * (brakeTarget > pedalBrake ? 3.8 : 9.5));
+  if (pedalGas < 0.005) pedalGas = 0;
+  if (pedalBrake < 0.005) pedalBrake = 0;
+
+  pedalGasEl.style.transform = `rotateX(${-(pedalGas * 26).toFixed(1)}deg) translateY(${(pedalGas * 4).toFixed(1)}px)`;
+  pedalBrakeEl.style.transform = `rotateX(${-(pedalBrake * 26).toFixed(1)}deg) translateY(${(pedalBrake * 4).toFixed(1)}px)`;
+
+  Solo.molhado = Math.max(0, Math.min(1, Solo.molhado + (chove ? dt / 12 : -dt / 40)));
+  const m = Solo.molhado;
+
+  let acelCmd = 0;
+  if (k.f) acelCmd = 1;
+  else if (k.b) acelCmd = -1;
+  else if (pedalGas > 0) acelCmd = marcha * pedalGas;
+
+  const cmd = {
+    acel: acelCmd,
+    freio: pedalBrake,
+    dir: (k.d ? 1 : 0) - (k.e ? 1 : 0),
+    sobe: (k.sobe ? 1 : 0) - (k.desce ? 1 : 0),
+    incl: (k.id ? 1 : 0) - (k.ie ? 1 : 0)
+  };
+
+  while (ac >= 1 / 60) {
+    maq.passo(1 / 60, cmd);
+    Solo.assentar(maq.x, maq.z, 20);
+    ac -= 1 / 60;
+  }
+
+  const faixaChuva = Solo.assentarChuva();
+  if (faixaChuva) atualizarLinhas(faixaChuva[0], faixaChuva[1]);
+
+  const id = Solo.id(maq.x, maq.z), x = maq.x, z = maq.z;
+  atualizar(id % N, id / N | 0, 23);
+  if (++q % 90 == 0 || Math.abs(m - lastWet) > .028) {
+    lastWet = m;
+    atualizar(N / 2, N / 2, N);
+  }
+  flushearTerreno();
+
+  // Posição e orientação do chassi (inclui afundamento sutil em lama fofa)
+  tr.position.set(x, maq.y - .03 - maq.afundamento, z);
+  tr.rotation.set(-maq.roll, -maq.yaw, maq.pitch);
+  for (const [w, s, r] of rodas) w.rotation.y = -(s < 0 ? maq.faseE : maq.faseD) / r;
+  for (const [o, s, i] of elos) {
+    const L = 3.2, R_ = .55, tot = 2 * L + 6.283 * R_;
+    let d = ((i * tot + (s < 0 ? maq.faseE : maq.faseD)) % tot + tot) % tot, px, py, an = 0;
+    if (d < L) { px = L / 2 - d; py = .04; }
+    else if ((d -= L) < 3.1416 * R_) { an = d / R_; px = -L / 2 - Math.sin(an) * R_; py = .59 - Math.cos(an) * R_; an = -an; }
+    else if ((d -= 3.1416 * R_) < L) { px = -L / 2 + d; py = 1.14; }
+    else { an = (d - L) / R_; px = L / 2 + Math.sin(an) * R_; py = .59 + Math.cos(an) * R_; an = -an; }
+    o.position.set(px, py, s * 1.1); o.rotation.z = an;
+  }
+
+  // Lâmina e pistões hidráulicos com acoplamento cinemático exato
+  const alphaLam = -Math.atan(maq.tilt);
+  const cosA = Math.cos(alphaLam), sinA = Math.sin(alphaLam);
+  lam.position.set(2.6, maq.lamina, 0);
+  lam.rotation.x = alphaLam;
+  for (const [o, z_] of pist) {
+    A.set(1.55, 1.4, z_);
+    B.set(2.58, maq.lamina + 0.72 * cosA - z_ * sinA, 0.72 * sinA + z_ * cosA);
+    o.position.copy(A).add(B).multiplyScalar(.5);
+    B.sub(A);
+    o.scale.y = B.length();
+    o.quaternion.setFromUnitVectors(UP, B.normalize());
+  }
+
+  atualizarTerraLamina(maq);
+
+  // Poeira seca levantada pelo corte
+  if (m < .4 && Math.abs(maq.v) > .35 && (maq.carga > .5 || maq.profCorte > .04)) {
+    const [px, pz] = maq.pos(2.9 + Math.random() * .8, Math.random() * 4 - 2);
+    po.set([px, Solo.alt(px, pz) + .2, pz], np * 3);
+    vida[np] = 1.35; np = (np + 1) % 160;
+  }
+  for (let i = 0; i < 160; i++) if (vida[i] > 0) { vida[i] -= dt; po[i * 3 + 1] += dt * .85; if (vida[i] <= 0) po[i * 3 + 1] = -99; }
+  gP.attributes.position.needsUpdate = true;
+
+  // Respingos de lama lançados pelas esteiras patinando na chuva
+  if (m > .2 && maq.patina > .14) {
+    const lado = Math.random() < .5 ? -1.1 : 1.1;
+    const [lx, lz] = maq.pos(-1.65, lado + (Math.random() - .5) * .35);
+    const cY = Math.cos(maq.yaw), sY = Math.sin(maq.yaw);
+    const spd = 2.0 + maq.patina * 2.5;
+    lm.set([lx, Solo.alt(lx, lz) + .25, lz], nl * 3);
+    lmVel[nl * 3] = -cY * spd + (Math.random() - .5) * .8;
+    lmVel[nl * 3 + 1] = 1.6 + Math.random() * 1.4;
+    lmVel[nl * 3 + 2] = -sY * spd + (Math.random() - .5) * .8;
+    vidaL[nl] = .55 + Math.random() * .25;
+    nl = (nl + 1) % 90;
+  }
+  for (let i = 0; i < 90; i++) if (vidaL[i] > 0) {
+    vidaL[i] -= dt;
+    lm[i * 3] += lmVel[i * 3] * dt;
+    lmVel[i * 3 + 1] -= 9.8 * dt;
+    lm[i * 3 + 1] += lmVel[i * 3 + 1] * dt;
+    lm[i * 3 + 2] += lmVel[i * 3 + 2] * dt;
+    if (vidaL[i] <= 0 || lm[i * 3 + 1] < Solo.alt(lm[i * 3], lm[i * 3 + 2])) {
+      vidaL[i] = 0; lm[i * 3 + 1] = -99;
+    }
+  }
+  gL.attributes.position.needsUpdate = true;
+
+  // Chuva
+  if (chove) for (let i = 0; i < 900; i++) {
+    let y = ch[i * 3 + 1] - 22 * dt;
+    if (y < 0 || y > 18) { ch[i * 3] = x + Math.random() * 36 - 18; ch[i * 3 + 2] = z + Math.random() * 36 - 18; y = Math.random() * 16 + 1; }
+    ch[i * 3 + 1] = y;
+  } else ch.fill(-99);
+  gC.attributes.position.needsUpdate = true;
+
+  // Clima e iluminação
+  cena.background.copy(CEU).lerp(CINZA, m); cena.fog.color.copy(cena.background);
+  sol.intensity = .9 - .5 * m;
+  sol.position.set(x - 14, maq.y + 24, z + 10); sol.target.position.set(x, maq.y, z);
+
+  // Câmera orbital suave
+  const a = maq.yaw + Math.PI + yawC, cd = Math.cos(pitC) * dist;
+  olho.set(x + Math.cos(a) * cd, maq.y + Math.sin(pitC) * dist, z + Math.sin(a) * cd);
+  olho.y = Math.max(olho.y, Solo.alt(olho.x, olho.z) + 1.5);
+  cam.position.lerp(olho, .12); cam.lookAt(x, maq.y + 1.2, z);
+
+  // Telemetria HUD e validação da obra
+  if (q % 10 == 0) {
+    const p = progresso();
+    const pct = Math.min(100, Math.round(p * 100));
+    $('barraFill').style.width = Math.min(100, (p / .85) * 100) + '%';
+    $('progPct').textContent = pct + '%';
+    $('dinheiroBadge').textContent = `R$ ${dinheiro}`;
+    const cotaFio = maq.fioAltura(0) - obra.alvo;
+    $('valLamina').textContent = maq.lamina.toFixed(2) + 'm';
+    $('valCota').textContent = (cotaFio >= 0 ? '+' : '') + cotaFio.toFixed(2) + 'm';
+    $('valCarga').textContent = maq.carga.toFixed(1) + 'm³';
+
+    const st = $('infoStatus');
+    st.classList.remove('patina', 'ok');
+    if (toastTimer > 0) {
+      st.textContent = '✓ Área nivelada! +R$ 500';
+      st.classList.add('ok');
+    } else if (maq.patina > .22) {
+      st.textContent = m > .3 ? '⚠ Lama: patinando — suba a lâmina' : '⚠ Patinando — reduza o corte';
+      st.classList.add('patina');
+    } else if (pedalBrake > 0.1) {
+      st.textContent = 'Freando';
+    } else if (maq.profCorte > .05) {
+      st.textContent = `Cortando ${(maq.profCorte * 100).toFixed(0)}cm · Tração ${(maq.tracaoLocal * 100).toFixed(0)}%`;
+    } else {
+      st.textContent = (marcha === 1 ? 'Marcha D' : 'Marcha R') + ` · ${Math.abs(maq.v).toFixed(1)} m/s`;
+    }
+
+    if (p >= .85 && !paga) {
+      paga = true;
+      dinheiro += 500;
+      toastTimer = 2.8;
+      obra.x = -obra.x;
+      novaObra();
+      paga = false;
+    }
+  }
+
+  Som.atualizar(dt, maq, cmd, chove, cam);
+  R.render(cena, cam);
+  requestAnimationFrame(quadro);
+}
+iniciar(); requestAnimationFrame(quadro);
+
+/* 6. ÁUDIO: sintetizado no aparelho e comandado pelo estado real da máquina */
+const Som = {
+  ctx: null, vol: { geral: .8, motor: .8, efeitos: .8, ambiente: .7, musica: .5 }, mudo: false,
+  rpm: 750, fl: 0, chuva: 0, t: 0, elo: [0, 0], ligado: 0, vyA: 0, pA: 0, lA: 0, iA: 0, mexia: false, espera: {},
+  salvar() { try { localStorage.setItem('mudpave-som', JSON.stringify({ vol: this.vol, mudo: this.mudo })); } catch (e) {} },
+  aplicar() {
+    if (!this.ctx) return; const t = this.ctx.currentTime;
+    this.saida.gain.setTargetAtTime(this.mudo ? 0 : this.vol.geral, t, .05);
+    for (const n in this.bus) this.bus[n].gain.setTargetAtTime(this.vol[n], t, .05);
+  },
+  rampa(p, v, tc = .08) { p.setTargetAtTime(v, this.ctx.currentTime, tc); },
+  iniciar() {
+    const A = this.ctx = new (window.AudioContext || window.webkitAudioContext)(), sr = A.sampleRate;
+    const g = (v, d) => { const n = A.createGain(); n.gain.value = v; if (d) n.connect(d); return n; };
+    const comp = A.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 5; comp.connect(A.destination); this.comp = comp;
+    this.saida = g(0, comp); this.bus = {}; for (const n of ['motor', 'efeitos', 'ambiente', 'musica']) this.bus[n] = g(0, this.saida); this.aplicar();
+    const buf = (s, f) => { const b = A.createBuffer(1, sr * s | 0, sr); f(b.getChannelData(0)); return b; };
+    this.branco = buf(3, d => { for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; });
+    this.marrom = buf(6, d => { let v = 0; const n = d.length; for (let i = 0; i < n; i++) { v = (v + .02 * (Math.random() * 2 - 1)) / 1.02; d[i] = v * 3; } const a = d[0], z = d[n - 1]; for (let i = 0; i < n; i++) d[i] -= a + (z - a) * i / n; });
+    const motor = (hz, res, aspero) => buf(4, d => {
+      const n = d.length, p4 = hz * 4, cil = [1, .76, .91, .68, .96, .82];
+      for (let p = 0; p < p4; p++) {
+        const ini = ((p + (Math.random() - .5) * .07) * n / p4 | 0) + n, a = cil[p % 6] * (.85 + Math.random() * .3);
+        for (let i = 0; i < sr * .09; i++) { const t = i / sr; d[(ini + i) % n] += a * Math.min(1, i / 90) * (Math.sin(6.283 * res * t) * Math.exp(-t * 45) + .5 * Math.sin(17 * res * t) * Math.exp(-t * 85) + aspero * (Math.random() * 2 - 1) * Math.exp(-t * 200)); }
+      }
+      let soma = 0, m = 0; for (const v of d) soma += v; soma /= n; for (let i = 0; i < n; i++) { d[i] -= soma; m = Math.max(m, Math.abs(d[i])); } for (let i = 0; i < n; i++) d[i] *= .85 / m;
+    });
+    const filtro = (tipo, f, q, dest) => { const x = A.createBiquadFilter(); x.type = tipo; x.frequency.value = f; x.Q.value = q; x.connect(dest); return x; };
+    const laco = (b, dest, tipo, f, q = .7) => { const s = A.createBufferSource(), v = g(0, dest), x = tipo ? filtro(tipo, f, q, v) : v; s.buffer = b; s.loop = true; s.connect(x); s.start(0, Math.random() * b.duration); return { s, v, f: x }; };
+    const osc = (tipo, f, dest) => { const o = A.createOscillator(), v = g(0, dest); o.type = tipo; o.frequency.value = f; o.connect(v); o.start(); return { o, v }; };
+    const pan = n => { const p = A.createPanner(); p.panningModel = 'equalpower'; p.distanceModel = 'inverse'; p.refDistance = 8; p.rolloffFactor = .9; p.connect(this.bus[n]); return p; };
+    this.pMotor = pan('motor'); this.pEsteira = pan('efeitos'); this.pLamina = pan('efeitos');
+    this.tom = filtro('lowpass', 500, .8, this.pMotor); const corpo = filtro('peaking', 85, 1, this.tom); corpo.gain.value = 7;
+    this.m1 = laco(motor(36, 62, .3), corpo); this.m2 = laco(motor(72, 104, .3), corpo); this.m3 = laco(motor(36, 140, 1.1), corpo);
+    this.turbo = osc('sine', 1000, this.pMotor); this.hidr = osc('sawtooth', 190, filtro('bandpass', 620, 3, this.pLamina));
+    this.oleo = laco(this.branco, this.pLamina, 'bandpass', 2400, 2); this.raspa = laco(this.branco, this.pLamina, 'bandpass', 500, .9);
+    this.massa = laco(this.marrom, this.pLamina, 'lowpass', 320); this.rolar = laco(this.marrom, this.pEsteira, 'lowpass', 180);
+    const lado = x => { const p = A.createStereoPanner(); p.pan.value = x; p.connect(this.bus.ambiente); return p; };
+    this.ventoE = laco(this.marrom, lado(-.8), 'lowpass', 350); this.ventoD = laco(this.marrom, lado(.8), 'lowpass', 460);
+    this.agua = laco(this.branco, this.bus.ambiente, 'bandpass', 2800, .4); this.aguaG = laco(this.marrom, this.bus.ambiente, 'lowpass', 900);
+    this.lado = lado; this.acordes = 0; this.tocarMusica(); this.timer = setInterval(() => this.tocarMusica(), 4000);
+  },
+  tocarMusica() {
+    const c = [[110, 220, 261.6, 329.6], [87.3, 174.6, 220, 261.6], [98, 196, 246.9, 293.7], [82.4, 164.8, 196, 246.9]][this.acordes++ % 4];
+    c.forEach((f, i) => this.nota(this.bus.musica, .07, f, f, 5, 'triangle', i * .12, 1.2)); this.nota(this.bus.musica, .035, c[2] * 2, c[2] * 2, 2.5, 'sine', 2, .3);
+  },
+  nota(dest, v, f0, f1, dur, tipo = 'sine', quando = 0, ataque = .01) {
+    const A = this.ctx, o = A.createOscillator(), e = A.createGain(), t = A.currentTime + quando;
+    o.type = tipo; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(v, t + ataque); e.gain.exponentialRampToValueAtTime(.0005, t + dur); o.connect(e).connect(dest); o.start(t); o.stop(t + dur + .05);
+  },
+  golpe(dest, v, f, dur, tipo = 'bandpass', q = 1, b = this.branco, quando = 0) {
+    const A = this.ctx, s = A.createBufferSource(), x = A.createBiquadFilter(), e = A.createGain(), t = A.currentTime + quando;
+    s.buffer = b; x.type = tipo; x.frequency.value = f; x.Q.value = q; e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(v, t + .005); e.gain.exponentialRampToValueAtTime(.001, t + dur);
+    s.connect(x).connect(e).connect(dest); s.start(t, Math.random() * (b.duration - Math.min(dur, b.duration - .1))); s.stop(t + dur + .05);
+  },
+  pode(n, s) { if (this.t < (this.espera[n] || 0)) return false; this.espera[n] = this.t + s; return true; },
+  partida() {
+    clearInterval(this.timer); this.rampa(this.bus.musica.gain, 0, .7); this.ligado = this.t + 1.1; this.rpm = 1350;
+    for (let i = 0; i < 9; i++) { this.golpe(this.pMotor, .5, 150 + i * 8, .11, 'lowpass', 2, this.branco, i * .115); this.nota(this.pMotor, .18, 75, 48, .1, 'sawtooth', i * .115); }
+  },
+  atualizar(dt, maq, cmd, chove, cam) {
+    const A = this.ctx; if (!A || !this.ligado) { maq.fluxo = 0; return; } dt = Math.max(dt, .001); this.t += dt;
+    const t = this.t, m = Solo.molhado, anda = this.t > this.ligado, Rp = (p, v, c) => this.rampa(p, v, c), lim = v => Math.max(0, Math.min(1, v));
+    const L = A.listener, c = cam.position, d = cam.getWorldDirection(this.dir || (this.dir = new THREE.Vector3()));
+    if (L.positionX) { L.positionX.value = c.x; L.positionY.value = c.y; L.positionZ.value = c.z; L.forwardX.value = d.x; L.forwardY.value = d.y; L.forwardZ.value = d.z; L.upX.value = 0; L.upY.value = 1; L.upZ.value = 0; }
+    else { L.setPosition(c.x, c.y, c.z); L.setOrientation(d.x, d.y, d.z, 0, 1, 0); }
+    const por = (p, f) => { const [x, z] = maq.pos(f, 0); if (p.positionX) { p.positionX.value = x; p.positionY.value = maq.y + 1; p.positionZ.value = z; } else p.setPosition(x, maq.y + 1, z); };
+    por(this.pMotor, .3); por(this.pEsteira, 0); por(this.pLamina, 3);
+    const acel = Math.abs(cmd.acel), carga = lim(maq.carga / 5.95);
+    const alvo = 750 + acel * 1050 + Math.abs(cmd.dir) * 250 + maq.patina * 400 - maq.esforco * acel * 260;
+    this.rpm += (alvo - this.rpm) * Math.min(1, dt * (alvo > this.rpm ? 2.6 : 1.4));
+    const rpm = this.rpm + Math.sin(t * 7.3) * 7 + Math.sin(t * 2.1) * 9, n = lim((rpm - 750) / 1200), mix = lim((rpm - 1000) / 700), on = anda ? 1 : 0;
+    const esf = Math.max(maq.esforco, carga * Math.max(acel, .2));
+    Rp(this.m1.s.playbackRate, rpm / 720); Rp(this.m2.s.playbackRate, rpm / 1440); Rp(this.m3.s.playbackRate, rpm / 720);
+    Rp(this.m1.v.gain, on * .42 * (1 - mix * .55) * (1 + acel * .3)); Rp(this.m2.v.gain, on * .75 * mix * (1 + acel * .3)); Rp(this.m3.v.gain, on * (.65 * esf + .25 * maq.patina));
+    Rp(this.tom.frequency, 330 + n * 800 + esf * 1300); Rp(this.turbo.o.frequency, 900 + n * 1800, .25); Rp(this.turbo.v.gain, on * n * (.004 + .014 * esf), .3);
+    const bruto = maq.fluxo / dt; maq.fluxo = 0; const antes = this.fl; this.fl += (bruto - this.fl) * Math.min(1, dt * 8); const f = this.fl, v = Math.abs(maq.v);
+    if (antes < .15 && f >= .15 && this.pode('toque', .9)) { this.golpe(this.pLamina, .8, 160, .35, 'lowpass'); this.nota(this.pLamina, .25, 95, 42, .3); }
+    Rp(this.raspa.v.gain, lim(f / 4) * .3 * (1 - .6 * m)); Rp(this.raspa.f.frequency, 380 + v * 140 + Math.random() * 180, .05);
+    Rp(this.massa.v.gain, Math.min(.9, lim(f / 5) * .6 + carga * lim(v) * .4), .12);
+    if (Math.random() < Math.min(12, f * 3) * dt * (1 - m * .7)) this.golpe(this.pLamina, .08 + Math.random() * .18, 900 + Math.random() * 3200, .025 + Math.random() * .05, 'bandpass', 7);
+    [maq.faseE, maq.faseD].forEach((fase, i) => {
+      const e = Math.floor(fase / .29);
+      if (e !== this.elo[i]) {
+        this.elo[i] = e;
+        this.golpe(this.pEsteira, .05 + Math.random() * .07, 1300 + Math.random() * 1200, .05, 'bandpass', 8);
+        if (e % 3 == 0) this.golpe(this.pEsteira, .2, 240, .09, 'lowpass', 2);
+      }
+    });
+    const giro = Math.min(3, v + Math.abs(maq.w) * 1.1 + maq.patina * 2); Rp(this.rolar.v.gain, giro * .22); Rp(this.rolar.f.frequency, 130 + giro * 70);
+    if (m > .3 && giro > .3 && Math.random() < giro * 3 * dt * m) this.golpe(this.pEsteira, .3 * m, 280 + Math.random() * 350, .14, 'bandpass', 3);
+    const sol = Math.abs(maq.vy) + Math.abs(maq.pitch - this.pA) / dt * .8; this.pA = maq.pitch;
+    if (sol > .4 && v > .3 && this.pode('batida', .28)) { const k = lim(sol - .3); this.golpe(this.pEsteira, .25 + k * .5, 130, .25, 'lowpass'); this.golpe(this.pEsteira, .07 + k * .1, 800 + Math.random() * 500, .13, 'bandpass', 10); }
+    const mexe = Math.abs(maq.lamina - this.lA) + Math.abs(maq.tilt - this.iA) * 3 > .0005; this.lA = maq.lamina; this.iA = maq.tilt;
+    Rp(this.hidr.v.gain, mexe ? .09 : 0, .05); Rp(this.hidr.o.frequency, mexe ? 215 + n * 60 : 175, .1); Rp(this.oleo.v.gain, mexe ? .05 : 0, .05);
+    if (this.mexia && !mexe) { this.golpe(this.pLamina, .35, 420, .1, 'bandpass', 4); this.nota(this.pLamina, .1, 310, 290, .18, 'triangle'); } this.mexia = mexe;
+    if (cmd.acel < 0 && anda && this.pode('re', .9)) this.nota(this.pEsteira, .06, 1180, 1180, .42, 'square', 0, .02);
+    const raj = .5 + .5 * Math.sin(t * .23) * Math.sin(t * .61 + 1);
+    Rp(this.ventoE.v.gain, .07 + raj * .1, .6); Rp(this.ventoD.v.gain, .07 + (1 - raj) * .09, .6); Rp(this.ventoE.f.frequency, 220 + raj * 260, .6);
+    this.chuva += ((chove ? .65 + .35 * Math.sin(t * .13) * Math.sin(t * .05 + 2) : 0) - this.chuva) * Math.min(1, dt * .35); const ch = this.chuva;
+    Rp(this.agua.v.gain, ch * .16, .3); Rp(this.aguaG.v.gain, ch * .35, .3);
+    if (Math.random() < ch * 14 * dt) this.golpe(this.bus.ambiente, .03 + Math.random() * .05, 2000 + Math.random() * 4000, .02, 'bandpass', 5);
+    if (ch > .5 && Math.random() < dt / 20 && this.pode('trovao', 8)) { this.golpe(this.bus.ambiente, .5, 1200, .4, 'lowpass'); for (let i = 0; i < 3; i++) this.golpe(this.bus.ambiente, 1 - i * .25, 260 - i * 60, 3.5, 'lowpass', .7, this.marrom, .15 + i * .6); }
+    if (ch < .1 && Math.random() < dt / 6) { const p = this.lado(Math.random() * 2 - 1), base = 2600 + Math.random() * 1500; for (let i = 0; i < 2 + Math.random() * 3; i++) this.nota(p, .022, base, base * (1.15 + Math.random() * .3), .09, 'sine', i * .13); }
+  }
+};
+
+/* menu inicial e configurações */
+try { Object.assign(Som, JSON.parse(localStorage.getItem('mudpave-som')) || {}); } catch (e) {}
+$('comecar').onclick = () => { if (!Som.ctx) { Som.iniciar(); $('comecar').textContent = 'Ligar o motor'; return; } Som.ctx.resume(); Som.partida(); $('menu').hidden = true; };
+$('btSom').onclick = $('abreSom').onclick = () => $('painel').hidden = !$('painel').hidden; $('fecha').onclick = () => $('painel').hidden = true;
+document.querySelectorAll('[data-vol]').forEach(i => { i.value = Som.vol[i.dataset.vol] * 100; i.oninput = () => { Som.vol[i.dataset.vol] = i.value / 100; Som.aplicar(); Som.salvar(); }; });
+$('mudo').checked = Som.mudo; $('mudo').onchange = () => { Som.mudo = $('mudo').checked; Som.aplicar(); Som.salvar(); };
+document.addEventListener('visibilitychange', () => { if (Som.ctx) document.hidden ? Som.ctx.suspend() : Som.ctx.resume(); });
+</script>
+</body>
+</html>
