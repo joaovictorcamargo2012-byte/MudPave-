@@ -167,4 +167,173 @@
   .load-track-wrap{position:relative;width:100%;height:14px;background:var(--s950);border:1px solid var(--s700);border-radius:3px;overflow:hidden;box-shadow:inset 0 2px 5px rgba(0,0,0,.7)}
   .load-track-wrap::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(-55deg,rgba(255,255,255,.03) 0px,rgba(255,255,255,.03) 6px,transparent 6px,transparent 12px);pointer-events:none}
   #loadBar{height:100%;width:0%;background:linear-gradient(90deg,#b87b08 0%,var(--amber) 60%,var(--amber-hi) 100%);transition:width .18s cubic-bezier(.22,1,.36,1)}
-  .load-finish-flag{position:absolute;right:-2px;bottom:2px;width:4px;height:28px;background:repeating-linear-gradient(180deg,v
+  .load-finish-flag{position:absolute;right:-2px;bottom:2px;width:4px;height:28px;background:repeating-linear-gradient(180deg,v  .hud-status.patina {
+    color: var(--accent-orange);
+    font-weight: 700;
+  }
+
+  .hud-status.ok {
+    color: var(--accent-green);
+    font-weight: 700;
+  }
+
+  /* ===== BARRA SUPERIOR DIREITA (UTILITÁRIOS) ===== */
+  #topbar {
+    position: fixed;
+    top: var(--safe-top);
+    right: var(--safe-right);
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    z-index: 3;
+  }
+
+  .util-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 96px;
+    height: 36px;
+    padding: 0 11px;
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+    background: var(--bg-glass);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    color: var(--text-primary);
+    font: 600 11.5px var(--font-ui);
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: background 0.14s, border-color 0.14s, transform 0.1s;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.24);
+  }
+
+  .util-btn svg {
+    width: 14px;
+    height: 14px;
+    stroke: currentColor;
+    flex-shrink: 0;
+  }
+
+  .util-btn:active {
+    transform: scale(0.95);
+    background: rgba(255, 255, 255, 0.14);
+  }
+
+  .util-btn.on {
+    border-color: rgba(16, 185, 129, 0.55);
+    background: rgba(16, 185, 129, 0.18);
+    color: #d1fae5;
+  }
+
+  /* ===== CONTROLES DE OPERAÇÃO (ERGONÔMICOS E SEGUROS) ===== */
+  #controls-layer {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 2;
+  }
+
+  .ctrl-left {
+    position: fixed;
+    left: var(--safe-left);
+    bottom: var(--safe-bottom);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    pointer-events: none;
+  }
+
+  .gear-toggle {
+    display: inline-flex;
+    align-items: center;
+    background: var(--bg-glass);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--border-subtle);
+    border-radius: 11px;
+    padding: 3px;
+    gap: 3px;
+    pointer-events: auto;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  }
+
+  .gear-btn {
+    border: 0;
+    background: transparent;
+    color: var(--text-secondary);
+    font: 700 10.5px var(--font-ui);
+    letter-spacing: 0.04em;
+    padding: 6px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: background 0.14s, color 0.14s;
+  }
+
+  .gear-btn.active[data-gear="1"] {
+    background: var(--accent-green-soft);
+    color: #6ee7b7;
+  }
+
+  .gear-btn.active[data-gear="-1"] {
+    background: var(--accent-orange-soft);
+    color: #fdba74;
+  }
+
+  .steer-row {
+    display: flex;
+    gap: 10px;
+    pointer-events: auto;
+  }
+
+  .op-btn {
+    width: 62px;
+    height: 62px;
+    border: 1px solid var(--border-subtle);
+    border-radius: 15px;
+    background: var(--bg-glass);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    color: var(--text-primary);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    font: 600 9.5px var(--font-ui);
+    letter-spacing: 0.02em;
+    touch-action: none;
+    cursor: pointer;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.30);
+    transition: transform 0.08s ease, background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+  }
+
+  .op-btn svg {
+    width: 22px;
+    height: 22px;
+    stroke: currentColor;
+    stroke-width: 2.2;
+    fill: none;
+  }
+
+  .op-btn.active,
+  .op-btn:active {
+    transform: scale(0.93);
+    background: rgba(249, 115, 22, 0.22);
+    border-color: rgba(249, 115, 22, 0.65);
+    color: #fff;
+  }
+
+  .op-btn.steer.active,
+  .op-btn.steer:active {
+    background: rgba(16, 185, 129, 0.22);
+    border-color: rgba(16, 185, 129, 0.65);
+  }
+
+  .ctrl-right {
+    position: fixed;
+    right: var(--safe-right);
+    bottom: var(--safe-bottom);
