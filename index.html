@@ -844,3 +844,173 @@ const Solo = {
           }
         }
       }
+    }
+    this.chuvaLinha = j1 + 1 >= N - 1 ? 1 : j1 + 1;
+    return mudou ? [j0 - 1, j1 + 1] : null;
+  },
+
+  gerar() {
+    const R = (i, j) => { const t = Math.sin(i * 127.1 + j * 311.7) * 43758.5; return t - Math.floor(t); };
+    const ruido = (x, y) => {
+      const i = Math.floor(x), j = Math.floor(y);
+      let a = x - i, b = y - j;
+      a *= a * (3 - 2 * a); b *= b * (3 - 2 * b);
+      return (R(i, j) * (1 - a) + R(i + 1, j) * a) * (1 - b) + (R(i, j + 1) * (1 - a) + R(i + 1, j + 1) * a) * b;
+    };
+    this.tick = 0;
+    this.chuvaLinha = 1;
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const k = j * N + i, x = i * C - HALF, z = j * C - HALF;
+      const borda = Math.min(1, Math.min(i, j, N - 1 - i, N - 1 - j) / 16);
+      const obra = Math.max(0, Math.min(1, (Math.max(Math.abs(x - 10), Math.abs(z)) - 7) / 5));
+      let y = (ruido(x / 11 + 9, z / 11) * 2.4 + ruido(x / 3.5, z / 3.5) * .35 - 1) * borda * obra;
+      y += (1 - obra) * (ruido(x / 2.6, z / 2.6) - .5) * 1.9;
+      const m = Math.max(0, 1 - Math.hypot(x + 2, z - 9) / 5) * 2.4;
+      this.solto[k] = m;
+      this.h[k] = y + m;
+      this.grama[k] = m > 0 || obra < .5 ? 0 : 1;
+      this.marca[k] = 0;
+    }
+  }
+};
+
+/* 2. MÁQUINA: trator de esteiras 22t com força bruta equilibrada, tração de Coulomb e transporte conservado por fatias */
+const MASSA_TRATOR = 22000; // kg (mais peso e embalo de máquina pesada)
+const GRAV = 9.81;
+const V_MAX_FWD = 3.5;      // m/s
+const V_MAX_REV = 2.5;      // m/s
+const F_STALL = 195000;     // N (~195 kN de força bruta na barra de tração)
+
+class Trator {
+  constructor() {
+    Object.assign(this, {
+      x: -6, z: 0, yaw: 0, v: 0, w: 0, y: Solo.alt(-6, 0), vy: 0,
+      pitch: 0, roll: 0, lamina: .3, tilt: 0, carga: 0, fluxo: 0,
+      faseE: 0, faseD: 0, patina: 0,
+      // Telemetria e estado físico avançado
+      cargaFatias: new Float32Array(NF),
+      profCorte: 0, profMax: 0, larguraCorte: 0, durezaCorte: 1.0,
+      fCorte: 0, fCarga: 0, fRolamento: 0, fInclinacao: 0, fTracaoMax: 195000, fMotor: 0,
+      esforco: 0, torqueGiro: 0, tracaoLocal: .96, soltoSob: 0, gramaSob: 0, afundamento: 0,
+      // Cache trigonométrico (evita recálculos e lixo de memória)
+      _out: [0, 0, 0],
+      _cosY: 1, _sinY: 0, _cosP: 1, _sinP: 0, _cosR: 1, _sinR: 0, _cosA: 1, _sinA: 0
+    });
+  }
+
+  pos(f, l) {
+    const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
+    return [this.x + c * f - s * l, this.z + s * f + c * l];
+  }
+
+  _atualizarTrig() {
+    this._cosY = Math.cos(this.yaw);
+    this._sinY = Math.sin(this.yaw);
+    this._cosP = Math.cos(this.pitch);
+    this._sinP = Math.sin(this.pitch);
+    this._cosR = Math.cos(this.roll);
+    this._sinR = Math.sin(this.roll);
+    const alpha = -Math.atan(this.tilt);
+    this._cosA = Math.cos(alpha);
+    this._sinA = Math.sin(alpha);
+  }
+
+  /* Converte ponto local (bx, by, bl) dentro de lam (com bx=0.10 no fio de corte) para mundo 3D exato (Euler YZX) */
+  bladeWorldPos(bx, by, bl, out) {
+    const xTr = 2.6 + bx;
+    const yTr = this.lamina + by * this._cosA - bl * this._sinA;
+    const zTr = by * this._sinA + bl * this._cosA;
+    // Rx(-roll)
+    const y1 = yTr * this._cosR + zTr * this._sinR;
+    const z1 = -yTr * this._sinR + zTr * this._cosR;
+    // Rz(pitch)
+    const x2 = xTr * this._cosP - y1 * this._sinP;
+    const y2 = xTr * this._sinP + y1 * this._cosP;
+    // Ry(-yaw) + translação do chassi
+    out[0] = this.x + x2 * this._cosY - z1 * this._sinY;
+    out[1] = this.y - 0.03 - this.afundamento + y2;
+    out[2] = this.z + x2 * this._sinY + z1 * this._cosY;
+    return out;
+  }
+
+  /* Altura exata do fio de corte no mundo para um deslocamento lateral l */
+  fioAltura(l) {
+    this._atualizarTrig();
+    return this.bladeWorldPos(0.10, 0.0, l, this._out)[1];
+  }
+
+  passo(dt, cmd) {
+    const m = Solo.molhado;
+
+    // 1. Hidráulica da lâmina (velocidade responsiva)
+    this.lamina = Math.max(-.65, Math.min(1.45, this.lamina + cmd.sobe * .72 * dt));
+    this.tilt = Math.max(-.22, Math.min(.22, this.tilt + cmd.incl * .18 * dt));
+
+    // 2. Suspensão e leitura do solo sob as esteiras (10 sapatas = 5 por lado)
+    const cY = Math.cos(this.yaw), sY = Math.sin(this.yaw);
+    let soma = 0, sf = 0, ff = 0, eH = 0, dH = 0, soltoAcc = 0, gramaAcc = 0;
+    for (let side = 0; side < 2; side++) {
+      const l = side === 0 ? -1.1 : 1.1;
+      for (let idx = 0; idx < 5; idx++) {
+        const f = -1.6 + idx * 0.8;
+        const wx = this.x + cY * f - sY * l;
+        const wz = this.z + sY * f + cY * l;
+        const h = Solo.alt(wx, wz);
+        const k = Solo.id(wx, wz);
+        soma += h; sf += h * f; ff += f * f;
+        if (side === 0) eH += h; else dH += h;
+        soltoAcc += Math.min(1, Solo.solto[k] * 2.5);
+        gramaAcc += Solo.grama[k];
+      }
+    }
+    this.soltoSob = soltoAcc * 0.1;
+    this.gramaSob = gramaAcc * 0.1;
+
+    // Afundamento sutil das sapatas em lama fofa saturada
+    const afAlvo = 0.035 * m * (0.3 + 0.7 * this.soltoSob);
+    this.afundamento += (afAlvo - this.afundamento) * Math.min(1, 5 * dt);
+
+    const chao = soma * 0.1;
+    const kSusp = Math.min(1, 8 * dt);
+    this.vy += ((chao - this.y) * 90 - this.vy * 15) * dt;
+    this.y += this.vy * dt;
+    this.pitch += (Math.atan(sf / ff) - this.pitch) * kSusp;
+    this.roll += (Math.atan((dH - eH) / 5 / 2.2) - this.roll) * kSusp;
+
+    // 3. Interação física lâmina <-> malha do terreno (antes das forças para usar corte/carga atuais)
+    this._atualizarTrig();
+    this.laminar(dt);
+
+    // 4. Dinâmica longitudinal realista (F = ma) com terra mais leve e trator bruto
+    const rhoSolo = 1350 + 250 * m; // kg/m³
+    const M_eff = MASSA_TRATOR + this.carga * rhoSolo * 0.35; // inércia total equilibrada
+    const N_base = MASSA_TRATOR * GRAV * Math.cos(this.pitch) * Math.cos(this.roll);
+
+    // Força de corte fluida (sente o corte fundo e o ronco do motor, mas não trava o trator)
+    const engageCorte = this.v > 0.02 ? 1.0 : (cmd.acel > 0.05 ? 0.45 : (this.v < -0.02 ? 0.25 : 0.0));
+    const fcAlvo = this.larguraCorte > 0.05 && this.profCorte > 0.002
+      ? this.larguraCorte * Math.pow(this.profCorte, 1.32) * 28000 * this.durezaCorte * (1 + 0.12 * m) * engageCorte
+      : 0;
+    this.fCorte += (fcAlvo - this.fCorte) * Math.min(1, dt * 10);
+
+    // Força de arraste da carga acumulada bem reduzida (~3x mais fácil de empurrar)
+    const capTotal = NF * SLICE_CAP_BASE * (1 + 0.12 * m);
+    const ratioCarga = Math.min(1.3, this.carga / capTotal);
+    const pesoSolo = this.carga * rhoSolo * GRAV;
+    const fCargaVal = pesoSolo * (0.30 + 0.22 * m) * (0.45 + 0.35 * ratioCarga);
+    this.fCarga = this.v < -0.02 ? fCargaVal * 0.15 : fCargaVal;
+
+    // Alívio vertical mínimo na dianteira para as esteiras morderem firme o chão
+    const fLift = 0.08 * this.fCorte;
+    const N_eff = Math.max(0.75 * N_base, N_base - fLift);
+
+    // Garras de aço com bem mais mordida no seco; chuva ainda escorrega, mas sem paralisar
+    const muSeco = 0.96 - 0.06 * this.soltoSob - 0.04 * this.gramaSob;
+    const muMolhado = 0.58 - 0.14 * this.soltoSob - 0.05 * this.gramaSob;
+    const muEff = muSeco * (1 - m) + muMolhado * m;
+    this.tracaoLocal = muEff;
+    const fTracStatic = muEff * N_eff;
+    this.fTracaoMax = fTracStatic;
+
+    // Resistência ao rolamento / afundamento do trem de rodagem
+    const cRR = 0.040 + 0.020 * this.soltoSob + m * (0.028 + 0.040 * this.soltoSob);
