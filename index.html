@@ -579,6 +579,54 @@
     margin-top: 12px;
   }
 
+  #painelGraf {
+    position: fixed;
+    z-index: 12;
+    right: var(--safe-right);
+    top: calc(var(--safe-top) + 4 * 43px);
+    width: min(290px, calc(100vw - 28px));
+    max-height: min(72vh, 430px);
+    overflow: auto;
+    background: var(--bg-glass-strong);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid var(--border-strong);
+    border-radius: 16px;
+    padding: 15px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  }
+
+  #painelGraf h2 {
+    margin: 0 0 12px;
+    font-size: 15px;
+  }
+
+  #painelGraf label {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin: 11px 0;
+    color: var(--text-secondary);
+  }
+
+  #painelGraf select,
+  #painelGraf input[type="range"] {
+    width: 145px;
+    accent-color: var(--accent-green);
+  }
+
+  #painelGraf input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--accent-green);
+  }
+
+  #fechaGraf {
+    width: 100%;
+    margin-top: 8px;
+  }
+
   /* ===== ADAPTAÇÃO PARA TELAS MENORES E RETRATO ===== */
   @media (max-width: 520px) {
     .ctrl-right {
@@ -675,6 +723,10 @@
     <svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
     <span>Som</span>
   </button>
+  <button class="util-btn" id="btGraf" aria-expanded="false">
+    <svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M4 19V5m0 14h16"/><path d="m7 15 4-5 3 2 5-7"/></svg>
+    <span>Gráficos</span>
+  </button>
 </div>
 
 <!-- CONTROLES ERGONÔMICOS -->
@@ -749,6 +801,20 @@
   <label>Música<input type="range" data-vol="musica"></label>
   <label>Silenciar tudo<input type="checkbox" id="mudo"></label>
   <button class="btn-secondary" id="fecha">Fechar</button>
+</div>
+
+<div id="painelGraf" hidden>
+  <h2>Qualidade gráfica</h2>
+  <label>Predefinição
+    <select id="qualidade">
+      <option value="ultra">Ultra</option>
+      <option value="cinematic">Cinematic</option>
+      <option value="extreme">Extreme</option>
+    </select>
+  </label>
+  <label>Ciclo solar automático<input type="checkbox" id="cicloSolar" checked></label>
+  <label>Hora do dia<input type="range" id="horaSolar" min="0" max="23.9" step=".1" value="14"></label>
+  <button class="btn-secondary" id="fechaGraf">Fechar</button>
 </div>
 
 <script src="./three.min.js"></script>
@@ -1337,22 +1403,151 @@ class Trator {
 }
 
 /* 3. GRÁFICOS */
-const T = THREE, $ = i => document.getElementById(i), R = new T.WebGLRenderer({ antialias: true });
-R.setPixelRatio(Math.min(devicePixelRatio, 1.6)); R.shadowMap.enabled = true; R.shadowMap.type = T.PCFSoftShadowMap; document.body.prepend(R.domElement);
+const T = THREE, $ = i => document.getElementById(i), R = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+R.shadowMap.enabled = true; R.shadowMap.type = T.PCFSoftShadowMap;
+R.outputEncoding = T.sRGBEncoding;
+R.toneMapping = T.ACESFilmicToneMapping;
+R.toneMappingExposure = 1.12;
+R.physicallyCorrectLights = true;
+document.body.prepend(R.domElement);
 const cena = new T.Scene(), CEU = new T.Color(0x9fc6e0), CINZA = new T.Color(0x626c74); cena.background = CEU.clone(); cena.fog = new T.Fog(CEU.clone(), 40, 95);
-const cam = new T.PerspectiveCamera(52, 1, .3, 250), tam = () => { R.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); }; addEventListener('resize', tam); tam();
-cena.add(new T.HemisphereLight(0xcfe6ff, 0x6a4a2a, .65));
-const sol = new T.DirectionalLight(0xfff0d0, .9); sol.castShadow = true; sol.shadow.mapSize.set(1024, 1024); sol.shadow.bias = -.002; Object.assign(sol.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, far: 90 }); cena.add(sol, sol.target);
-const mat = (c, o) => new T.MeshLambertMaterial(Object.assign({ color: c }, o));
+const cam = new T.PerspectiveCamera(52, 1, .3, 250);
+const qualidadeVisual = { modo: 'ultra', hora: 14, ciclo: true, tempo: 0, ssao: 1, bloom: 1, shafts: 1 };
+const COLOR_SKY_NIGHT = new T.Color(0x132033), COLOR_SKY_DAY = new T.Color(0x9fc6e0);
+const COLOR_SKY_DUSK = new T.Color(0xffa16c), COLOR_SUN_WHITE = new T.Color(0xfff1d5);
+const COLOR_SUN_DUSK = new T.Color(0xff9a58), COLOR_AMBIENT_NIGHT = new T.Color(0x63718b);
+const COLOR_AMBIENT_DAY = new T.Color(0xcfe6ff), COLOR_GROUND_NIGHT = new T.Color(0x171b20);
+const COLOR_GROUND_DAY = new T.Color(0x735637), solarDir = new T.Vector3();
+const sunColor = new T.Color(), sunScreen = new T.Vector3(), sunWorld = new T.Vector3();
+const qualitySettings = {
+  ultra: { pixelRatio: 1.6, shadowSize: 2048, ssao: .65, bloom: .7, shafts: .55 },
+  cinematic: { pixelRatio: 1.8, shadowSize: 3072, ssao: .85, bloom: .9, shafts: .8 },
+  extreme: { pixelRatio: 2, shadowSize: 4096, ssao: 1, bloom: 1, shafts: 1 }
+};
+const postTarget = new T.WebGLRenderTarget(1, 1, { depthBuffer: true, stencilBuffer: false });
+postTarget.depthTexture = new T.DepthTexture(1, 1, T.UnsignedShortType);
+postTarget.texture.minFilter = T.LinearFilter;
+postTarget.texture.magFilter = T.LinearFilter;
+const postScene = new T.Scene(), postCamera = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+const postMaterial = new T.ShaderMaterial({
+  uniforms: {
+    tColor: { value: postTarget.texture }, tDepth: { value: postTarget.depthTexture },
+    uResolution: { value: new T.Vector2(1, 1) }, uTime: { value: 0 },
+    uSun: { value: new T.Vector2(.5, .5) }, uNight: { value: 0 },
+    uSSAO: { value: 1 }, uBloom: { value: 1 }, uShafts: { value: 1 }
+  },
+  vertexShader: 'varying vec2 vUv; void main(){vUv=uv;gl_Position=vec4(position.xy,0.0,1.0);}',
+  fragmentShader: `
+    uniform sampler2D tColor;
+    uniform sampler2D tDepth;
+    uniform vec2 uResolution;
+    uniform vec2 uSun;
+    uniform float uTime;
+    uniform float uNight;
+    uniform float uSSAO;
+    uniform float uBloom;
+    uniform float uShafts;
+    varying vec2 vUv;
+    float lum(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
+    vec3 encodeSrgb(vec3 c){
+      c=max(c,vec3(0.0));
+      vec3 low=c*12.92;
+      vec3 high=1.055*pow(c,vec3(1.0/2.4))-.055;
+      return mix(low,high,step(vec3(.0031308),c));
+    }
+    void main(){
+      vec2 px=1.0/uResolution;
+      vec3 color=texture2D(tColor,vUv).rgb;
+      float depth=texture2D(tDepth,vUv).r;
+      float ao=0.0;
+      for(int i=0;i<8;i++){
+        float angle=float(i)*.785398;
+        vec2 dir=vec2(cos(angle),sin(angle));
+        float neighbor=texture2D(tDepth,vUv+dir*px*3.0).r;
+        ao+=smoothstep(.00025,.012,depth-neighbor);
+      }
+      color*=1.0-uSSAO*min(.24,ao*.03);
+      vec3 bloom=vec3(0.0);
+      for(int i=0;i<8;i++){
+        float angle=float(i)*.785398;
+        vec2 tap=vec2(cos(angle),sin(angle));
+        vec3 sampleColor=texture2D(tColor,vUv+tap*px*4.0).rgb;
+        bloom+=max(sampleColor-vec3(.72),vec3(0.0));
+      }
+      color+=uBloom*bloom*.035;
+      vec2 rayDelta=(uSun-vUv)*.045;
+      vec2 rayUv=vUv;
+      float rays=0.0;
+      for(int i=0;i<10;i++){
+        rayUv+=rayDelta;
+        vec3 rayColor=texture2D(tColor,rayUv).rgb;
+        rays+=max(lum(rayColor)-.68,0.0);
+      }
+      float sunMask=step(0.0,uSun.x)*step(0.0,uSun.y)*step(uSun.x,1.0)*step(uSun.y,1.0);
+      color+=vec3(1.0,.78,.5)*rays*.009*uShafts*(1.0-uNight)*sunMask;
+      float vignette=1.0-smoothstep(.24,.92,distance(vUv,vec2(.5))*1.12);
+      color*=mix(1.0,.78,1.0-vignette);
+      float grain=fract(sin(dot(gl_FragCoord.xy+uTime,vec2(12.9898,78.233)))*43758.5453)-.5;
+      color+=grain*.008;
+      gl_FragColor=vec4(encodeSrgb(color),1.0);
+    }`,
+  depthTest: false, depthWrite: false, toneMapped: false
+});
+postScene.add(new T.Mesh(new T.PlaneGeometry(2, 2), postMaterial));
+function resizeRenderer() {
+  const settings = qualitySettings[qualidadeVisual.modo];
+  R.setPixelRatio(Math.min(devicePixelRatio, settings.pixelRatio));
+  R.setSize(innerWidth, innerHeight);
+  const w = Math.max(1, Math.floor(innerWidth * R.getPixelRatio()));
+  const h = Math.max(1, Math.floor(innerHeight * R.getPixelRatio()));
+  postTarget.setSize(w, h);
+  postMaterial.uniforms.uResolution.value.set(w, h);
+  cam.aspect = innerWidth / innerHeight;
+  cam.updateProjectionMatrix();
+}
+addEventListener('resize', resizeRenderer);
+resizeRenderer();
+const ambiente = new T.HemisphereLight(0xcfe6ff, 0x6a4a2a, .65);
+cena.add(ambiente);
+const sol = new T.DirectionalLight(0xfff0d0, 3.0);
+sol.castShadow = true;
+sol.shadow.mapSize.set(2048, 2048);
+sol.shadow.bias = -.00015;
+sol.shadow.normalBias = .035;
+sol.shadow.radius = 4;
+Object.assign(sol.shadow.camera, { left: -22, right: 22, top: 22, bottom: -22, near: .5, far: 90 });
+sol.shadow.camera.updateProjectionMatrix();
+cena.add(sol, sol.target);
+const mat = (c, o) => new T.MeshStandardMaterial(Object.assign({ color: c, roughness: .76, metalness: .02 }, o));
 function textura() {
   const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); g.fillStyle = '#ddd'; g.fillRect(0, 0, 128, 128);
   for (let i = 0; i < 2600; i++) { const v = 150 + Math.random() * 105 | 0; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(Math.random() * 128, Math.random() * 128, 1 + Math.random() * 2, 1 + Math.random() * 2); }
-  const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(20, 20); return t;
+  const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(20, 20); t.encoding = T.sRGBEncoding; return t;
 }
 function malha(geo, m, pai, x = 0, y = 0, z = 0) { const o = new T.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; pai.add(o); return o; }
 const tex = textura(), gT = new T.PlaneGeometry((N - 1) * C, (N - 1) * C, N - 1, N - 1); gT.rotateX(-Math.PI / 2);
+const roughnessTex = tex.clone();
+roughnessTex.encoding = T.LinearEncoding;
+const envCanvas = document.createElement('canvas');
+envCanvas.width = 512; envCanvas.height = 256;
+const envCtx = envCanvas.getContext('2d');
+const envSky = envCtx.createLinearGradient(0, 0, 0, 256);
+envSky.addColorStop(0, '#526e92'); envSky.addColorStop(.42, '#a9c5d7');
+envSky.addColorStop(.5, '#e2c9a5'); envSky.addColorStop(.58, '#69734e');
+envSky.addColorStop(1, '#252a21');
+envCtx.fillStyle = envSky; envCtx.fillRect(0, 0, 512, 256);
+for (let i = 0; i < 90; i++) {
+  const x = Math.random() * 512, y = 20 + Math.random() * 100, r = 8 + Math.random() * 32;
+  const cloud = envCtx.createRadialGradient(x, y, 0, x, y, r);
+  cloud.addColorStop(0, 'rgba(255,255,255,.18)'); cloud.addColorStop(1, 'rgba(255,255,255,0)');
+  envCtx.fillStyle = cloud; envCtx.fillRect(x - r, y - r, r * 2, r * 2);
+}
+const envMap = new T.CanvasTexture(envCanvas);
+envMap.mapping = T.EquirectangularReflectionMapping;
+envMap.encoding = T.sRGBEncoding;
+cena.environment = envMap;
 const P = gT.attributes.position, NR = gT.attributes.normal, cor = new T.BufferAttribute(new Float32Array(N * N * 3), 3); gT.setAttribute('color', cor);
-const chaoM = new T.Mesh(gT, mat(0xffffff, { vertexColors: true, map: tex })); chaoM.receiveShadow = true; chaoM.frustumCulled = false; cena.add(chaoM);
+const chaoM = new T.Mesh(gT, mat(0xffffff, { vertexColors: true, map: tex, roughnessMap: roughnessTex, bumpMap: roughnessTex, bumpScale: .045, roughness: .92 })); chaoM.receiveShadow = true; chaoM.frustumCulled = false; cena.add(chaoM);
 for (const [w, d, x, z] of [[200, 80, 0, -HALF - 40], [200, 80, 0, HALF + 40], [80, 2 * HALF, -HALF - 40, 0], [80, 2 * HALF, HALF + 40, 0]]) {
   const g = new T.PlaneGeometry(w, d); g.rotateX(-Math.PI / 2); malha(g, mat(0x5f7d35), cena, x, 0, z);
 }
@@ -1417,7 +1612,10 @@ espalhar(new T.DodecahedronGeometry(.35), mat(0x8b867c), 60, 0, .1, i => .4 + i 
 
 /* modelo do trator */
 const tr = new T.Group(); tr.rotation.order = 'YZX'; cena.add(tr);
-const AM = mat(0xf0a90c), PR = mat(0x1d1d1f), AC = mat(0x9aa0a6), VD = mat(0x7fb4d6, { transparent: true, opacity: .55 });
+const AM = new T.MeshPhysicalMaterial({ color: 0xf0a90c, metalness: .58, roughness: .3, clearcoat: .42, clearcoatRoughness: .24 });
+const PR = new T.MeshStandardMaterial({ color: 0x1d1d1f, metalness: .42, roughness: .46 });
+const AC = new T.MeshStandardMaterial({ color: 0x9aa0a6, metalness: .88, roughness: .28 });
+const VD = new T.MeshPhysicalMaterial({ color: 0x7fb4d6, transparent: true, opacity: .5, roughness: .1, metalness: .04, clearcoat: 1, clearcoatRoughness: .08, depthWrite: false });
 const cx = (w, h, d, m, x, y, z, p = tr) => malha(new T.BoxGeometry(w, h, d), m, p, x, y, z);
 const cil = (r, l, m, x, y, z, p = tr) => malha(new T.CylinderGeometry(r, r, l, 12), m, p, x, y, z);
 const rodas = [], elos = [];
@@ -1434,6 +1632,79 @@ for (const s of [-1, 1]) {
 cx(3, .55, 1.4, AM, 0, 1.15, 0); cx(1.5, .7, 1.15, AM, .85, 1.75, 0); for (let i = 0; i < 5; i++) cx(.06, .05, .9, PR, 1.62, 1.55 + i * .11, 0);
 cx(1.35, 1.15, 1.3, VD, -.6, 2.05, 0); for (const x of [-1.27, .07]) for (const z of [-.65, .65]) cx(.09, 1.2, .09, PR, x, 2.05, z); cx(1.6, .14, 1.55, AM, -.6, 2.7, 0);
 cx(.3, .3, .3, PR, -.75, 1.95, 0); cil(.09, 1.1, PR, .55, 2.5, .35); cil(.13, .2, PR, .55, 3.05, .35); cil(.12, .18, AC, -.4, 2.86, 0);
+
+const farois = [], feixes = [], lanternas = [];
+const materialFeixe = new T.ShaderMaterial({
+  uniforms: { uColor: { value: new T.Color(0xffe4a4) }, uOpacity: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+  fragmentShader: `
+    uniform vec3 uColor;
+    uniform float uOpacity;
+    varying vec2 vUv;
+    void main(){
+      float radial=1.0-smoothstep(.18,.5,abs(vUv.x-.5));
+      float depth=smoothstep(.02,.32,vUv.y)*(1.0-.45*vUv.y);
+      gl_FragColor=vec4(uColor,radial*depth*uOpacity);
+    }`,
+  transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending,
+  toneMapped: false
+});
+for (const side of [-1, 1]) {
+  const lens = new T.Mesh(new T.SphereGeometry(.14, 16, 12), new T.MeshStandardMaterial({
+    color: 0xffe6b0, emissive: 0xffc96b, emissiveIntensity: .2, metalness: .15, roughness: .16
+  }));
+  lens.position.set(1.57, 1.62, side * .55); tr.add(lens);
+  const light = new T.SpotLight(0xffe8b9, 0, 34, .31, .72, 2);
+  light.position.copy(lens.position);
+  light.target.position.set(24, -.2, side * .8);
+  light.castShadow = true;
+  light.shadow.mapSize.set(1024, 1024);
+  light.shadow.camera.near = .1;
+  light.shadow.camera.far = 38;
+  light.shadow.camera.updateProjectionMatrix();
+  light.shadow.bias = -.0002;
+  light.shadow.normalBias = .025;
+  tr.add(light, light.target);
+  farois.push({ light, lens });
+
+  const beam = new T.Mesh(new T.ConeGeometry(3.25, 34, 32, 1, true), materialFeixe.clone());
+  beam.rotation.z = Math.PI / 2;
+  beam.position.set(1.57 + 17, 1.62, side * .55);
+  beam.castShadow = false; beam.receiveShadow = false;
+  tr.add(beam); feixes.push(beam);
+
+  const rear = new T.Mesh(new T.SphereGeometry(.11, 12, 10), new T.MeshStandardMaterial({
+    color: 0x8f1612, emissive: 0xff140c, emissiveIntensity: .35, roughness: .35
+  }));
+  rear.position.set(-1.55, 1.35, side * .56); tr.add(rear);
+  const tailLight = new T.PointLight(0xff2415, 0, 3, 2);
+  tailLight.position.copy(rear.position); tr.add(tailLight);
+  lanternas.push({ mesh: rear, light: tailLight });
+}
+
+function aplicarQualidade(modo) {
+  if (!qualitySettings[modo]) return;
+  qualidadeVisual.modo = modo;
+  const cfg = qualitySettings[modo];
+  qualidadeVisual.ssao = cfg.ssao;
+  qualidadeVisual.bloom = cfg.bloom;
+  qualidadeVisual.shafts = cfg.shafts;
+  postMaterial.uniforms.uSSAO.value = cfg.ssao;
+  postMaterial.uniforms.uBloom.value = cfg.bloom;
+  postMaterial.uniforms.uShafts.value = cfg.shafts;
+  R.shadowMap.enabled = true;
+  if (sol.shadow.map) { sol.shadow.map.dispose(); sol.shadow.map = null; }
+  sol.shadow.mapSize.set(cfg.shadowSize, cfg.shadowSize);
+  for (const { light } of farois) {
+    if (light.shadow.map) { light.shadow.map.dispose(); light.shadow.map = null; }
+    light.shadow.mapSize.set(modo === 'extreme' ? 2048 : 1024, modo === 'extreme' ? 2048 : 1024);
+    light.shadow.camera.far = 38;
+    light.shadow.camera.updateProjectionMatrix();
+    light.castShadow = modo !== 'ultra';
+  }
+  resizeRenderer();
+  $('qualidade').value = modo;
+}
 
 const lam = new T.Group(); tr.add(lam);
 const curva = new T.CylinderGeometry(.9, .9, 4.2, 12, 1, true, Math.PI * 1.3, Math.PI * .4);
@@ -1730,16 +2001,49 @@ function quadro(t) {
   } else ch.fill(-99);
   gC.attributes.position.needsUpdate = true;
 
-  // Clima e iluminação
-  cena.background.copy(CEU).lerp(CINZA, m); cena.fog.color.copy(cena.background);
-  sol.intensity = .9 - .5 * m;
-  sol.position.set(x - 14, maq.y + 24, z + 10); sol.target.position.set(x, maq.y, z);
+  // Sol físico animado, saturação do ar e resposta das superfícies à chuva.
+  if (qualidadeVisual.ciclo) qualidadeVisual.hora = (qualidadeVisual.hora + dt * 24 / 900) % 24;
+  const solarAngle = (qualidadeVisual.hora - 6) / 24 * Math.PI * 2;
+  const altitudeSolar = Math.sin(solarAngle);
+  const daylight = Math.max(0, Math.min(1, (altitudeSolar + .12) / .48));
+  const twilight = (1 - Math.max(0, Math.min(1, (Math.abs(altitudeSolar) - .06) / .38))) * (1 - daylight * .25);
+  solarDir.set(Math.cos(solarAngle), Math.max(.035, altitudeSolar), .28).normalize();
+  sunColor.copy(COLOR_SUN_WHITE).lerp(COLOR_SUN_DUSK, twilight * .8);
+  const night = 1 - daylight;
+  cena.background.copy(COLOR_SKY_NIGHT).lerp(COLOR_SKY_DAY, daylight);
+  cena.background.lerp(COLOR_SKY_DUSK, twilight * .32);
+  cena.background.lerp(CINZA, Math.min(.78, m * .68));
+  cena.fog.color.copy(cena.background);
+  cena.fog.near = 40 - 22 * m;
+  cena.fog.far = 95 - 42 * m;
+  sol.color.copy(sunColor);
+  sol.intensity = (.12 + daylight * 3.1) * (1 - .48 * m);
+  sol.position.set(x + solarDir.x * 38, maq.y + solarDir.y * 38, z + solarDir.z * 38);
+  sol.target.position.set(x, maq.y, z);
+  ambiente.intensity = .2 + daylight * .62;
+  ambiente.color.copy(COLOR_AMBIENT_NIGHT).lerp(COLOR_AMBIENT_DAY, daylight);
+  ambiente.groundColor.copy(COLOR_GROUND_NIGHT).lerp(COLOR_GROUND_DAY, daylight);
+  chaoM.material.roughness = .94 - .68 * m;
+  chaoM.material.metalness = .02 + .08 * m;
+  for (const { light, lens } of farois) {
+    light.intensity = night * 1050 + m * 140 * (1 - daylight * .7);
+    lens.material.emissiveIntensity = .18 + night * 1.9;
+  }
+  for (const beam of feixes) beam.material.uniforms.uOpacity.value = Math.max(.015, night * .14 + m * .045);
+  for (const { mesh, light } of lanternas) {
+    mesh.material.emissiveIntensity = .28 + night * .65;
+    light.intensity = night * 2.2;
+  }
+  postMaterial.uniforms.uNight.value = night;
 
   // Câmera orbital suave
   const a = maq.yaw + Math.PI + yawC, cd = Math.cos(pitC) * dist;
   olho.set(x + Math.cos(a) * cd, maq.y + Math.sin(pitC) * dist, z + Math.sin(a) * cd);
   olho.y = Math.max(olho.y, Solo.alt(olho.x, olho.z) + 1.5);
   cam.position.lerp(olho, .12); cam.lookAt(x, maq.y + 1.2, z);
+  sunWorld.set(x, maq.y, z).addScaledVector(solarDir, 38);
+  sunScreen.copy(sunWorld).project(cam);
+  postMaterial.uniforms.uSun.value.set((sunScreen.x + 1) * .5, (sunScreen.y + 1) * .5);
 
   // Telemetria HUD e validação da obra
   if (q % 10 == 0) {
@@ -1779,8 +2083,15 @@ function quadro(t) {
     }
   }
 
+  if (q % 12 === 0 && !$('horaSolar').matches(':active')) {
+    $('horaSolar').value = qualidadeVisual.hora;
+  }
   Som.atualizar(dt, maq, cmd, chove, cam);
+  postMaterial.uniforms.uTime.value = t * .001;
+  R.setRenderTarget(postTarget);
   R.render(cena, cam);
+  R.setRenderTarget(null);
+  R.render(postScene, postCamera);
   requestAnimationFrame(quadro);
 }
 iniciar(); requestAnimationFrame(quadro);
@@ -1899,6 +2210,29 @@ $('comecar').onclick = () => { if (!Som.ctx) { Som.iniciar(); $('comecar').textC
 $('btSom').onclick = $('abreSom').onclick = () => $('painel').hidden = !$('painel').hidden; $('fecha').onclick = () => $('painel').hidden = true;
 document.querySelectorAll('[data-vol]').forEach(i => { i.value = Som.vol[i.dataset.vol] * 100; i.oninput = () => { Som.vol[i.dataset.vol] = i.value / 100; Som.aplicar(); Som.salvar(); }; });
 $('mudo').checked = Som.mudo; $('mudo').onchange = () => { Som.mudo = $('mudo').checked; Som.aplicar(); Som.salvar(); };
+try {
+  const modoSalvo = localStorage.getItem('mudpave-qualidade');
+  if (modoSalvo && qualitySettings[modoSalvo]) aplicarQualidade(modoSalvo);
+} catch (e) {}
+$('btGraf').onclick = () => {
+  const painel = $('painelGraf');
+  painel.hidden = !painel.hidden;
+  $('btGraf').setAttribute('aria-expanded', String(!painel.hidden));
+};
+$('fechaGraf').onclick = () => {
+  $('painelGraf').hidden = true;
+  $('btGraf').setAttribute('aria-expanded', 'false');
+};
+$('qualidade').onchange = e => {
+  aplicarQualidade(e.target.value);
+  try { localStorage.setItem('mudpave-qualidade', e.target.value); } catch (e) {}
+};
+$('cicloSolar').onchange = e => { qualidadeVisual.ciclo = e.target.checked; };
+$('horaSolar').oninput = e => {
+  qualidadeVisual.hora = +e.target.value;
+  qualidadeVisual.ciclo = false;
+  $('cicloSolar').checked = false;
+};
 document.addEventListener('visibilitychange', () => { if (Som.ctx) document.hidden ? Som.ctx.suspend() : Som.ctx.resume(); });
 </script>
 </body>
