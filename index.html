@@ -751,7 +751,7 @@
   <button class="btn-secondary" id="fecha">Fechar</button>
 </div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="./three.min.js"></script>
 <script>
 /* 1. SOLO: mapa de alturas com camada solta; conservação exata de volume e desmoronamento isotrópico */
 const N = 128, C = .5, HALF = (N - 1) * C / 2, CELL_AREA = C * C;
@@ -1519,6 +1519,7 @@ let maq, dinheiro = 0, chove = false, paga = false, yawC = 0, pitC = .55, dist =
 let marcha = 1; // 1 = frente (D), -1 = ré (R)
 let gasHeld = false, brakeHeld = false, pedalGas = 0, pedalBrake = 0;
 let lastWet = -1, toastTimer = 0;
+let jogoIniciado = false;
 const k = {};
 
 function iniciar() {
@@ -1546,7 +1547,10 @@ gearRev.onclick = () => setMarcha(-1);
 const mapa = { w: 'f', arrowup: 'f', s: 'b', arrowdown: 'b', a: 'e', arrowleft: 'e', d: 'd', arrowright: 'd', q: 'sobe', e: 'desce', z: 'ie', x: 'id', ' ': 'freio' };
 for (const ev of ['keydown', 'keyup']) addEventListener(ev, e => {
   const c = mapa[e.key.toLowerCase()];
-  if (c) { k[c] = ev == 'keydown'; e.preventDefault(); }
+  if (c) {
+    e.preventDefault();
+    if (jogoIniciado) k[c] = ev == 'keydown';
+  }
 });
 addEventListener('blur', () => {
   for (const i in k) k[i] = 0;
@@ -1891,7 +1895,7 @@ const Som = {
 
 /* menu inicial e configurações */
 try { Object.assign(Som, JSON.parse(localStorage.getItem('mudpave-som')) || {}); } catch (e) {}
-$('comecar').onclick = () => { if (!Som.ctx) { Som.iniciar(); $('comecar').textContent = 'Ligar o motor'; return; } Som.ctx.resume(); Som.partida(); $('menu').hidden = true; };
+$('comecar').onclick = () => { if (!Som.ctx) { Som.iniciar(); $('comecar').textContent = 'Ligar o motor'; return; } Som.ctx.resume(); Som.partida(); jogoIniciado = true; $('menu').hidden = true; };
 $('btSom').onclick = $('abreSom').onclick = () => $('painel').hidden = !$('painel').hidden; $('fecha').onclick = () => $('painel').hidden = true;
 document.querySelectorAll('[data-vol]').forEach(i => { i.value = Som.vol[i.dataset.vol] * 100; i.oninput = () => { Som.vol[i.dataset.vol] = i.value / 100; Som.aplicar(); Som.salvar(); }; });
 $('mudo').checked = Som.mudo; $('mudo').onchange = () => { Som.mudo = $('mudo').checked; Som.aplicar(); Som.salvar(); };
