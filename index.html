@@ -1736,15 +1736,15 @@ function malha(geo, m, pai, x = 0, y = 0, z = 0) {
 }
 const materialMaps = {
   soil: generateSurfaceMaps('soil', 1024),
-  mud: generateSurfaceMaps('mud', 768),
-  paint: generateSurfaceMaps('paint', 768),
-  steel: generateSurfaceMaps('steel', 768),
-  rubber: generateSurfaceMaps('rubber', 768),
+  mud: generateSurfaceMaps('mud', 512),
+  paint: generateSurfaceMaps('paint', 512),
+  steel: generateSurfaceMaps('steel', 512),
+  rubber: generateSurfaceMaps('rubber', 512),
   bark: generateSurfaceMaps('bark', 512),
-  leaves: generateSurfaceMaps('leaves', 768),
-  rock: generateSurfaceMaps('rock', 768),
+  leaves: generateSurfaceMaps('leaves', 512),
+  rock: generateSurfaceMaps('rock', 512),
   glass: generateSurfaceMaps('glass', 512),
-  water: generateSurfaceMaps('water', 768)
+  water: generateSurfaceMaps('water', 512)
 };
 const TERRAIN_SUBDIVISIONS = (N - 1) * 4, TERRAIN_VERTEX_STRIDE = TERRAIN_SUBDIVISIONS + 1;
 const TERRAIN_VERTEX_COUNT = TERRAIN_VERTEX_STRIDE * TERRAIN_VERTEX_STRIDE;
